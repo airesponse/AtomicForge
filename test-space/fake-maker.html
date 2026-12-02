@@ -112,6 +112,15 @@ input.wave-swatch{position:absolute;right:5px;top:50%;transform:translateY(-50%)
   .paper #barEditor label{display:inline-flex;align-items:center;gap:6px}
   #barChord,#downbeat{font-size:16px;min-height:44px;max-width:100%}
   @media print{#barEditor{display:none}}
+  .tab-sheet{margin-top:20px}
+  .tab-art{overflow:auto}
+  .tab-sheet img{display:block;width:100%;min-width:520px;height:auto;background:#fff;border-radius:6px}
+  .tab-sheet [hidden]{display:none}
+  @media print{.tab-sheet img{min-width:0}}
+  .tab-sheet figure{margin:12px 0}
+  .tab-sheet figcaption{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+  .tab-sheet button,.tab-sheet a{min-height:44px;display:inline-flex;align-items:center}
+  @media print{.tab-sheet{background:white;color:black}.tab-sheet button,.tab-sheet a{display:none}}
 </style>
   <link rel="icon" type="image/png" sizes="32x32" href="../atomic-forge-favicon.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../atomic-forge-apple-touch-icon.png">
@@ -202,6 +211,21 @@ input.wave-swatch{position:absolute;right:5px;top:50%;transform:translateY(-50%)
     <p id="resultStatus" class="hint" role="status" hidden></p>
     <p class="hint">Select a bar to hear it or correct its chord.</p>
     <p class="hint">Audio estimate · Check the chords, meter, and section boundaries against the performance.</p><div class="paper" id="paper"></div>
+    <section class="card tab-sheet" aria-labelledby="tabHeading">
+      <h2 id="tabHeading">Guitar tab transcription</h2>
+      <p class="hint">Standard tuning. Use an isolated guitar track for best results. In a full mix, the draft can include other instruments or vocals.</p>
+      <div class="toolbar">
+        <button class="primary" id="transcribeTab" type="button">Generate guitar tab images</button>
+        <button id="cancelTab" type="button" hidden>Cancel</button>
+      </div>
+      <p class="hint" id="tabStatus" role="status"></p>
+      <div id="tabImages"></div>
+      <div class="toolbar" id="tabPages" hidden>
+        <button id="prevTabs" type="button">Previous bars</button>
+        <span id="tabPageLabel"></span>
+        <button id="nextTabs" type="button">Next bars</button>
+      </div>
+    </section>
     <details class="about">
       <summary>How this works &amp; what to expect</summary>
       <p>Fake Maker uses signal processing in your browser: an onset-based beat tracker for tempo, a pitch-class (chroma) analysis with template matching for chords, a self-similarity map for song structure, and a pitch tracker that finds repeated melodic phrases and fingers them on a standard-tuned guitar. Lyrics use a small Whisper speech model running locally.</p>
@@ -212,6 +236,7 @@ input.wave-swatch{position:absolute;right:5px;top:50%;transform:translateY(-50%)
 </div>
 
 <script src="fake-maker-engine.js"></script>
+<script src="guitar-tab.js"></script>
 
 <script id="render">
 (function(root){
@@ -319,7 +344,53 @@ function drawTab(lick,beatsPerBar,chordLabel){
   }
   return out(o);
 }
-root.FakeRender={chordShape,drawChordDiagram,drawFretboard,drawTab};
+function drawGuitarRow(bars,beatsPerBar){
+  const width=720,height=154,left=48,right=14,top=46,gap=15;
+  const o=mk(width,height),x=o.x,y=string=>top+(5-string)*gap;
+  const barWidth=(width-left-right)/2,slots=beatsPerBar*4;
+  const span=(barWidth-18)/slots;
+  x.fillStyle='#fff';x.fillRect(0,0,width,height);
+  x.font='700 12px '+FONT;
+  ['e','B','G','D','A','E'].forEach((note,index)=>{
+    x.fillStyle=INK;x.fillText(note,left-20,top+index*gap+4);
+    x.strokeStyle=INK;x.beginPath();x.moveTo(left,top+index*gap);
+    x.lineTo(left+barWidth*bars.length,top+index*gap);x.stroke();
+  });
+  bars.forEach((bar,index)=>{
+    const start=left+index*barWidth;
+    x.fillStyle=INK;x.font='700 14px '+FONT;x.textAlign='left';
+    x.fillText(bar.name||'Bar '+bar.number,start+6,20);
+    x.strokeStyle=INK;x.beginPath();x.moveTo(start,top);x.lineTo(start,y(0));x.stroke();
+    x.font='600 10px '+FONT;x.textAlign='center';
+    for(let beat=0;beat<beatsPerBar;beat++){
+      const at=start+10+beat*4*span;
+      x.fillStyle='#666';x.fillText(String(beat+1),at,35);
+      if(!beat)continue;
+      x.strokeStyle='#ddd';x.beginPath();x.moveTo(at-5,top);x.lineTo(at-5,y(0));x.stroke();
+    }
+    for(let string=0;string<6;string++){
+      const positions=bar.positions.filter(position=>position.string===string);
+      positions.forEach((note,index)=>{
+        const length=Math.min(note.duration,(positions[index+1]?.slot??slots)-note.slot);
+        if(length<1.25)return;
+        const at=start+10+note.slot*span,cy=y(string)+5;
+        x.strokeStyle='#ac8a72';x.beginPath();x.moveTo(at+7,cy);
+        x.lineTo(Math.min(start+barWidth-2,at+length*span),cy);x.stroke();
+      });
+    }
+    x.font='800 14px '+FONT;x.textAlign='center';x.textBaseline='middle';
+    for(const note of bar.positions){
+      const at=start+10+note.slot*span,cy=y(note.string);
+      x.fillStyle='#fff';x.fillRect(at-8,cy-7,16,14);
+      x.fillStyle=INK;x.fillText(String(note.fret),at,cy+.5);
+    }
+    x.textBaseline='alphabetic';
+  });
+  const end=left+bars.length*barWidth;
+  x.strokeStyle=INK;x.beginPath();x.moveTo(end,top);x.lineTo(end,y(0));x.stroke();
+  return out(o);
+}
+root.FakeRender={chordShape,drawChordDiagram,drawFretboard,drawTab,drawGuitarRow};
 })(window);
 </script>
 
@@ -659,10 +730,12 @@ async function run(){
   chart.hidden=true;
   const useLyrics=$('#chkLyrics').checked,modelId=$('#selModel').value;
   const audio=$('#audio');
+  S.recording=S.file;
   audio.pause();
   closeWorker(new Error('Starting a new recording.'));
   ++revision;
   S.song=null;
+  resetGuitarTab();
   auditionEnd=null;
   S.melodyPending=true;
   selectBar(null);
@@ -823,6 +896,7 @@ function finishBuild(){
     if(edits.length)S.song.sections[index].label=edits.at(-1).value;
   });
   buildImages();renderSheet();drawTimeline();updateToolbar();tickPlay();
+  if(guitarNotes)refreshGuitarTab();
 }
 function updateToolbar(){
   $('#selMeter').value=String(S.meter);
@@ -952,13 +1026,15 @@ $('#paper').addEventListener('click',event=>{
   tickPlay();
   $('#barEditor').scrollIntoView({block:'nearest'});
 });
-$('#hearBar').onclick=async()=>{
+$('#hearBar').onclick=()=>{
   const bar=currentBar();
-  if(!bar)return;
-  playback.currentTime=bar.t0;
-  auditionEnd=bar.t1;
-  try{await playback.play()}catch(error){auditionEnd=null;showErr(error.message)}
+  if(bar)playRange(bar.t0,bar.t1);
 };
+async function playRange(start,end){
+  playback.currentTime=start;
+  auditionEnd=end;
+  try{await playback.play()}catch(error){auditionEnd=null;showErr(error.message)}
+}
 function editChord(restore){
   const bar=currentBar();
   if(!bar)return;
@@ -1051,6 +1127,101 @@ for(const event of ['play','seeked','pause','ended']){
     tickPlay(event==='seeked');
   });
 }
+
+/* ---------- Guitar tab transcription ---------- */
+const tabsPerPage=4;
+let guitarNotes=null,guitarRows=[],guitarPage=0,guitarWorker=null,guitarJob=0;
+
+function stopGuitarTab(){
+  ++guitarJob;
+  guitarWorker?.terminate();
+  guitarWorker=null;
+  $('#cancelTab').hidden=true;
+  $('#transcribeTab').disabled=false;
+}
+function resetGuitarTab(){
+  stopGuitarTab();
+  guitarNotes=null;
+  guitarRows=[];
+  guitarPage=0;
+  $('#tabStatus').textContent='';
+  renderGuitarPage();
+}
+$('#cancelTab').onclick=()=>{
+  stopGuitarTab();
+  $('#tabStatus').textContent='Guitar transcription canceled.';
+};
+$('#transcribeTab').onclick=async()=>{
+  if(!S.song||!S.recording)return;
+  const job=++guitarJob;
+  const status=$('#tabStatus');
+  $('#transcribeTab').disabled=true;
+  $('#cancelTab').hidden=false;
+  status.textContent='Preparing guitar audio…';
+  const fail=error=>{
+    if(job!==guitarJob)return;
+    stopGuitarTab();
+    status.textContent='Guitar transcription failed: '+error;
+  };
+  try{
+    const samples=await resample(await decodeFile(S.recording),E.SR);
+    if(job!==guitarJob)return;
+    guitarWorker=new Worker('basic-pitch/basic-pitch.worker.mjs',{type:'module'});
+    guitarWorker.onerror=event=>fail(event.message||'The note model could not start.');
+    guitarWorker.onmessageerror=()=>fail('The note model returned unreadable results.');
+    guitarWorker.onmessage=({data})=>{
+      if(job!==guitarJob)return;
+      if(data.error){fail(data.error);return}
+      if(data.notes){
+        guitarNotes=data.notes;
+        guitarPage=0;
+        stopGuitarTab();
+        refreshGuitarTab();
+      }else if(data.phase==='loading')status.textContent='Loading the guitar note model…';
+      else if(data.phase==='first-window')status.textContent='Detecting guitar notes…';
+      else if(data.phase==='decoding')status.textContent='Arranging detected notes on the fretboard…';
+      else if(data.fraction)status.textContent='Detecting notes · '+Math.round(data.fraction*100)+'%';
+    };
+    guitarWorker.postMessage(samples,[samples.buffer]);
+  }catch(error){fail(error.message)}
+};
+function refreshGuitarTab(){
+  guitarRows=window.FakeGuitarTab.makeRows(S.song,guitarNotes);
+  guitarPage=Math.min(guitarPage,Math.max(0,Math.ceil(guitarRows.length/tabsPerPage)-1));
+  if(!guitarWorker)$('#tabStatus').textContent=guitarRows.length
+    ?'Estimated fingering and timing. Play each line to check it against the recording.'
+    :'No playable guitar notes were detected. Try an isolated guitar track.';
+  renderGuitarPage();
+}
+function guitarRowName(row){
+  return row.map(bar=>bar.name||'Bar '+bar.number).join(' · ');
+}
+function renderGuitarPage(){
+  const container=$('#tabImages');
+  container.replaceChildren();
+  const total=Math.ceil(guitarRows.length/tabsPerPage);
+  $('#tabPages').hidden=total<2;
+  $('#prevTabs').disabled=guitarPage===0;
+  $('#nextTabs').disabled=guitarPage+1>=total;
+  $('#tabPageLabel').textContent=(guitarPage+1)+' of '+total;
+  for(const row of guitarRows.slice(guitarPage*tabsPerPage,(guitarPage+1)*tabsPerPage)){
+    const label=guitarRowName(row),image=R.drawGuitarRow(row,S.song.beatsPerBar);
+    const figure=document.createElement('figure'),caption=document.createElement('figcaption');
+    const title=document.createElement('strong');title.textContent=label;
+    const play=document.createElement('button');play.type='button';play.textContent='Play';
+    play.setAttribute('aria-label','Play '+label);
+    play.onclick=()=>playRange(row[0].start,row.at(-1).end);
+    const save=document.createElement('a');save.href=image.url;save.textContent='Save PNG';
+    save.download='guitar-tab-'+row.map(bar=>bar.number||bar.name.toLowerCase()).join('-')+'.png';
+    const img=new Image();img.src=image.url;img.alt='Six-string guitar tablature for '+label;
+    caption.append(title,play,save);
+    const art=document.createElement('div');art.className='tab-art';art.append(img);
+    figure.append(caption,art);
+    container.append(figure);
+  }
+}
+$('#prevTabs').onclick=()=>{guitarPage--;renderGuitarPage()};
+$('#nextTabs').onclick=()=>{guitarPage++;renderGuitarPage()};
 
 /* ---------- PDF ---------- */
 let pdfLibrary;
@@ -1147,6 +1318,15 @@ function makePdf(){
     doc.text(clean((l.count>1?'Heard '+l.count+'x  -  ':'')+'first at '+fmt(l.times[0])+(l.chord?'  -  over '+l.chord:'')+(l.section?'  -  '+l.section:'')+'  -  standard tuning'),M,y+12);
     y+=18;doc.addImage(im.url,'PNG',M,y,w,h);y+=h+16});
   if(!S.melodyPending&&!song.pitchReliable){need(30);doc.setFont('helvetica','italic');doc.setFontSize(8.5);doc.setTextColor(120,120,120);doc.text('Licks are approximate: not much clean single-note melody was detected in this recording.',M,y);y+=12}
+  if(guitarRows.length){
+    H2('Guitar tab transcription');
+    for(const row of guitarRows){
+      const image=R.drawGuitarRow(row,song.beatsPerBar),height=CW*image.h/image.w;
+      need(height+8);
+      doc.addImage(image.url,'PNG',M,y,CW,height);
+      y+=height+8;
+    }
+  }
   footer();
   const fn=(title.replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-')||'song')+'-fake-sheet.pdf';
   doc.save(fn);
