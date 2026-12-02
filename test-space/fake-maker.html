@@ -213,9 +213,17 @@ input.wave-swatch{position:absolute;right:5px;top:50%;transform:translateY(-50%)
     <p class="hint">Audio estimate · Check the chords, meter, and section boundaries against the performance.</p><div class="paper" id="paper"></div>
     <section class="card tab-sheet" aria-labelledby="tabHeading">
       <h2 id="tabHeading">Guitar tab transcription</h2>
-      <p class="hint">Standard tuning. Use an isolated guitar track for best results. In a full mix, the draft can include other instruments or vocals.</p>
+      <p class="hint">Use one isolated guitar part in standard tuning. For a full mix, split out the guitar first, then choose the exported stem with the same start time as the chart recording.</p>
+      <p><a href="https://beachape.com/stemyla/" target="_blank" rel="noopener noreferrer">Open a guitar stem separator</a></p>
       <div class="toolbar">
-        <button class="primary" id="transcribeTab" type="button">Generate guitar tab images</button>
+        <label for="guitarStem">Isolated guitar file</label>
+        <input id="guitarStem" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.opus,.aiff">
+        <button id="useGuitarRecording" type="button">Use analyzed file as isolated guitar</button>
+      </div>
+      <p class="hint" id="guitarSource" role="status">Choose an isolated guitar file to enable transcription.</p>
+      <audio id="guitarPreview" controls preload="metadata" hidden></audio>
+      <div class="toolbar">
+        <button class="primary" id="transcribeTab" type="button" disabled>Generate guitar tab images</button>
         <button id="cancelTab" type="button" hidden>Cancel</button>
       </div>
       <p class="hint" id="tabStatus" role="status"></p>
@@ -1131,15 +1139,30 @@ for(const event of ['play','seeked','pause','ended']){
 /* ---------- Guitar tab transcription ---------- */
 const tabsPerPage=4;
 let guitarNotes=null,guitarRows=[],guitarPage=0,guitarWorker=null,guitarJob=0;
+let guitarFile=null,guitarUrl=null,guitarEnd=null;
+const guitarPreview=$('#guitarPreview');
+guitarPreview.addEventListener('play',()=>playback.pause());
+playback.addEventListener('play',()=>guitarPreview.pause());
+guitarPreview.addEventListener('timeupdate',()=>{
+  if(guitarEnd!==null&&guitarPreview.currentTime>=guitarEnd){guitarEnd=null;guitarPreview.pause()}
+});
+guitarPreview.addEventListener('pause',()=>{guitarEnd=null});
+async function playGuitarRange(start,end){
+  if(!guitarFile)return;
+  guitarPreview.currentTime=start;
+  guitarEnd=end;
+  try{await guitarPreview.play()}
+  catch(error){guitarEnd=null;$('#tabStatus').textContent=error.message}
+}
 
 function stopGuitarTab(){
   ++guitarJob;
   guitarWorker?.terminate();
   guitarWorker=null;
   $('#cancelTab').hidden=true;
-  $('#transcribeTab').disabled=false;
+  $('#transcribeTab').disabled=!guitarFile;
 }
-function resetGuitarTab(){
+function clearGuitarTab(){
   stopGuitarTab();
   guitarNotes=null;
   guitarRows=[];
@@ -1147,13 +1170,39 @@ function resetGuitarTab(){
   $('#tabStatus').textContent='';
   renderGuitarPage();
 }
+function chooseGuitarStem(file){
+  guitarFile=file;
+  clearGuitarTab();
+  guitarPreview.pause();
+  guitarEnd=null;
+  guitarPreview.removeAttribute('src');
+  if(guitarUrl)URL.revokeObjectURL(guitarUrl);
+  guitarUrl=file?URL.createObjectURL(file):null;
+  guitarPreview.hidden=!file;
+  if(file)guitarPreview.src=guitarUrl;
+  else guitarPreview.load();
+  $('#guitarSource').textContent=file?'Tab source: '+file.name:'Choose an isolated guitar file to enable transcription.';
+}
+function resetGuitarTab(){
+  $('#guitarStem').value='';
+  chooseGuitarStem(null);
+}
+$('#guitarStem').onchange=event=>{
+  const file=event.target.files[0];
+  if(file)chooseGuitarStem(file);
+};
+$('#useGuitarRecording').onclick=()=>{
+  if(!S.recording||!window.confirm('Use this file only if it contains an isolated guitar part. Is the analyzed recording already isolated?'))return;
+  $('#guitarStem').value='';
+  chooseGuitarStem(S.recording);
+};
 $('#cancelTab').onclick=()=>{
   stopGuitarTab();
   $('#tabStatus').textContent='Guitar transcription canceled.';
 };
 $('#transcribeTab').onclick=async()=>{
-  if(!S.song||!S.recording)return;
-  const job=++guitarJob;
+  if(!S.song||!guitarFile)return;
+  const file=guitarFile,job=++guitarJob;
   const status=$('#tabStatus');
   $('#transcribeTab').disabled=true;
   $('#cancelTab').hidden=false;
@@ -1164,7 +1213,13 @@ $('#transcribeTab').onclick=async()=>{
     status.textContent='Guitar transcription failed: '+error;
   };
   try{
-    const samples=await resample(await decodeFile(S.recording),E.SR);
+    const buffer=await decodeFile(file);
+    if(job!==guitarJob)return;
+    if(Math.abs(buffer.duration-S.duration)>Math.max(0.25,S.duration*0.002)){
+      fail('The guitar file and the chart recording have different lengths. Export the guitar stem from the same start and end as the chart recording.');
+      return;
+    }
+    const samples=await resample(buffer,E.SR);
     if(job!==guitarJob)return;
     guitarWorker=new Worker('basic-pitch/basic-pitch.worker.mjs',{type:'module'});
     guitarWorker.onerror=event=>fail(event.message||'The note model could not start.');
@@ -1189,7 +1244,7 @@ function refreshGuitarTab(){
   guitarRows=window.FakeGuitarTab.makeRows(S.song,guitarNotes);
   guitarPage=Math.min(guitarPage,Math.max(0,Math.ceil(guitarRows.length/tabsPerPage)-1));
   if(!guitarWorker)$('#tabStatus').textContent=guitarRows.length
-    ?'Estimated fingering and timing. Play each line to check it against the recording.'
+    ?'Estimated fingering and timing. Play each line to check it against the isolated guitar.'
     :'No playable guitar notes were detected. Try an isolated guitar track.';
   renderGuitarPage();
 }
@@ -1210,7 +1265,7 @@ function renderGuitarPage(){
     const title=document.createElement('strong');title.textContent=label;
     const play=document.createElement('button');play.type='button';play.textContent='Play';
     play.setAttribute('aria-label','Play '+label);
-    play.onclick=()=>playRange(row[0].start,row.at(-1).end);
+    play.onclick=()=>playGuitarRange(row[0].start,row.at(-1).end);
     const save=document.createElement('a');save.href=image.url;save.textContent='Save PNG';
     save.download='guitar-tab-'+row.map(bar=>bar.number||bar.name.toLowerCase()).join('-')+'.png';
     const img=new Image();img.src=image.url;img.alt='Six-string guitar tablature for '+label;
