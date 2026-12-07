@@ -2,4 +2,68 @@
 <html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="theme-color" content="#111713"/><meta name="description" content="ChordCraft — a thoughtful chord progression studio for guitarists and songwriters."/><title>ChordCraft v3 — Songwriting Studio</title>
   <link rel="icon" type="image/png" sizes="32x32" href="../atomic-forge-favicon.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../atomic-forge-apple-touch-icon.png">
-</head><body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body></html>
+</head><body><div class="visualizer-container"><canvas id="triadAudioCanvas" class="visualizer-canvas" aria-hidden="true"></canvas><input class="wave-swatch" id="waveColour" type="color" value="#38bdf8" aria-label="Wave colour" title="Change wave colour"></div><div id="root"></div><script type="module" src="/src/main.jsx"></script>  <script>
+    (() => {
+      const canvas = document.getElementById('triadAudioCanvas');
+      const ctx = canvas.getContext('2d');
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+      const picker = document.getElementById('waveColour');
+      const storageKey = 'atomicforge.chordcraft.waveColour';
+      try {
+        const saved = localStorage.getItem(storageKey);
+        if (/^#[0-9a-f]{6}$/i.test(saved)) picker.value = saved;
+      } catch {}
+      picker.addEventListener('change', () => {
+        try { localStorage.setItem(storageKey, picker.value); } catch {}
+      });
+      picker.addEventListener('input', () => draw(reducedMotion.matches ? 0 : performance.now()));
+      let width = 0;
+      let height = 0;
+      let frame = 0;
+
+      function draw(time) {
+        if (!width || !height) return;
+        ctx.clearRect(0, 0, width, height);
+        ctx.beginPath();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = picker.value;
+        const centerY = height / 2;
+        const phase = time * 0.003;
+        for (let x = 0; x < width; x++) {
+          const y = centerY + Math.sin(x * 0.01 + phase) * 3;
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+
+      function animate(time) {
+        draw(time);
+        frame = requestAnimationFrame(animate);
+      }
+
+      function resize() {
+        const rect = canvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        width = rect.width;
+        height = rect.height;
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        draw(reducedMotion.matches ? 0 : performance.now());
+      }
+
+      function motionChange() {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        draw(reducedMotion.matches ? 0 : performance.now());
+        if (!reducedMotion.matches) frame = requestAnimationFrame(animate);
+      }
+
+      window.addEventListener('resize', resize);
+      if (reducedMotion.addEventListener) reducedMotion.addEventListener('change', motionChange);
+      else reducedMotion.addListener(motionChange);
+      resize();
+      if (!reducedMotion.matches) frame = requestAnimationFrame(animate);
+    })();
+  </script></body></html>
