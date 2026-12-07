@@ -121,8 +121,10 @@ export default function App(){
   function capture(e){
    if(e.origin!==location.origin||e.source!==frame.current?.contentWindow||e.data?.type!=='chordcraft-capture')return;
    const {notes,name,image}=e.data;
-   if(typeof image!=='string'||!image.startsWith('data:image/jpeg;base64,')||!Array.isArray(notes)||!notes.length)return;
-   setFlow(list=>[...list,{id:crypto.randomUUID(),name,image,notes,root:notes[0]%12,section:sectionName||'Verse',bars:1}]);
+   if(typeof image!=='string'||!image.startsWith('data:image/jpeg;base64,')||!Array.isArray(notes)||!notes.every(n=>Number.isInteger(n)&&n>=0&&n<=127)||typeof name!=='string')return;
+   setFlow(list=>[...list,{id:crypto.randomUUID(),name,image,notes,root:Number.isInteger(e.data.root)?e.data.root:(notes[0]||0)%12,section:sectionName||'Verse',bars:1}]);
+   setTab('studio');
+   requestAnimationFrame(()=>document.querySelector('.flow-panel')?.scrollIntoView({block:'start'}));
   }
   window.addEventListener('message',capture);return()=>window.removeEventListener('message',capture);
  },[sectionName]);
@@ -166,7 +168,7 @@ export default function App(){
   }return instrumentRef.current;
  }
  async function soundChord(index,opts={}){
-  const card=opts.card || (opts.builderCards||builderCards)[index];if(!card)return;
+  const card=opts.card || (opts.builderCards||builderCards)[index];if(!card?.notes.length)return;
   try{
    const inst=await ensureAudio(opts);if(opts.requestId!=null&&opts.requestId!==soundRequestRef.current)return;
    const now=audioRef.current.currentTime+.025, activeFeel=opts.feel??feel;
@@ -247,8 +249,8 @@ export default function App(){
 
  return <div className="app-shell">
   <header className="topbar"><a className="brand" href="#"><span className="brand-mark"><img src="../atomic-forge-logo.png" width="37" height="37" alt="" style={{display:"block", borderRadius:"inherit"}} /></span><span><strong>chordcraft</strong><small>SONGWRITING STUDIO</small></span></a><div className="topbar-right"><a className="return-atomic-forge" href="../index.html" aria-label="Return to Atomic Forge" title="Return to Atomic Forge"><ArrowLeft size={15}/> <span>Atomic Forge</span></a><span className="autosave"><i className="status-dot"/> Local workspace</span><button className="icon-button" onClick={exportProject} title="Export project"><Download size={17}/></button><button className="save-top" onClick={save}><Save size={16}/> Save song</button></div></header>
-  <nav className="studio-tabs" aria-label="ChordCraft views">{[['studio','Song studio'],['triad','Triad Machine']].map(([id,label])=><button key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);if(id==='triad'){setVisited(true);stop()}}}>{label}</button>)}</nav>
-  {visited&&<iframe ref={frame} hidden={tab!=='triad'} className="triad-frame" title="Triad Machine chord capture" src="../TriadMachine3.html?chordcraft=1"/>}
+  <nav className="studio-tabs" aria-label="ChordCraft views">{[['studio','Song studio'],['art','Fretboard Art']].map(([id,label])=><button key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);if(id==='art'){setVisited(true);stop()}}}>{label}</button>)}</nav>
+  {visited&&<iframe ref={frame} hidden={tab!=='art'} className="art-frame" title="Fretboard Art chord capture" src="../FretboardArt.html?chordcraft=1"/>}
   <main hidden={tab!=='studio'} className="workspace">
    <section className="welcome-row"><div><div className="eyebrow"><Sparkles size={14}/> YOUR NEXT SONG STARTS HERE</div><h1>Find the feeling.<br/><em>Build the progression.</em></h1><p className="intro">Explore chords, hear how they move, and turn the ideas worth keeping into a song.</p></div><div className="project-field"><label>WORKING TITLE</label><input value={projectName} onChange={e=>setProjectName(e.target.value)} maxLength={70}/><span className="field-hint"><Music2 size={13}/> Saved ideas stay in this browser.</span></div></section>
 

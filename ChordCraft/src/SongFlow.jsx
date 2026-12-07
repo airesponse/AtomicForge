@@ -14,7 +14,7 @@ export function SongFlow({cards,setCards,addSection,section,setSection,play,play
  return <section className="flow-panel" aria-label="Song flow"><div className="flow-controls"><h2>Song flow</h2>
  <label>Section <input value={section} onChange={e=>setSection(e.target.value)} maxLength={40}/></label>
  <button onClick={addSection}>Add progression</button></div>
- <p>Add a chord from the builder or capture a fretboard in Triad Machine. Drag a diagram to change the order.</p>
+ <p>Add a chord from the builder, or use Capture area in Fretboard Art and choose Add to ChordCraft on the captured image. Drag a diagram to change the order.</p>
  <div className="flow-grid">{cards.map((card,i)=><article key={card.id} data-flow-id={card.id} className={'flow-card '+(card.image.startsWith('data:image/jpeg')?'wide':'')}
  onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();move(drag.current,card.id);drag.current=null}}>
  {(!i||cards[i-1].section!==card.section)&&<strong className="section-tag">{card.section}</strong>}

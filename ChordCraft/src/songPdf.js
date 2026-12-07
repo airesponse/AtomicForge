@@ -31,7 +31,7 @@ export async function songPdf(title,meta,cards){
  header();
  for(let i=0;i<cards.length;i++){
   const c=cards[i],img=await imageCanvas(c.image);
-  const wide=img.width/img.height>2, width=wide?530:97,height=width*img.height/img.width;
+  const wide=img.width/img.height>2, width=Math.min(wide?530:175,245*img.width/img.height),height=width*img.height/img.width;
   const newSection=!i||c.section!==cards[i-1].section;
   let newPage=false;
   if(y+height+60>755){pdf.addPage();header();newPage=true}

@@ -725,7 +725,6 @@
     .theory-dot { width:9px; height:9px; border-radius:50%; display:inline-block; }
     .theory-canvas { cursor:crosshair; touch-action:manipulation; }
 
-  body.chordcraft-embed::before{display:none}
   input.wave-swatch{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:28px;height:21px;min-width:0;padding:1px;border:1px solid #ffffff66;border-radius:5px;background:#181822;cursor:pointer}input.wave-swatch:focus-visible{outline:2px solid white;outline-offset:1px}
 </style>
   <link rel="icon" type="image/png" sizes="32x32" href="atomic-forge-favicon.png">
@@ -1680,11 +1679,7 @@
     const canvas = document.getElementById('fretboardCanvas');
     const ctx = canvas.getContext('2d');
 
-    let displayedVoicing;
-    let drawing = false;
-    const drawn = new Map();
     function renderFretboard(voicing) {
-      displayedVoicing = voicing;
       const dpr = window.devicePixelRatio || 1;
       const geometry = ForgeNeck.layout();
       const {width,height,left:marginX,top:marginY,cell:fretWidth,spacing:stringSpacing}=geometry;
@@ -1713,17 +1708,6 @@
 
       });
 
-      if (drawing) {
-        for (const [string, fret] of drawn) {
-          const x = fret ? marginX + (fret - .5) * fretWidth : marginX - 18;
-          const y = marginY + string * stringSpacing;
-          ctx.beginPath(); ctx.arc(x,y,14,0,Math.PI*2);
-          ctx.fillStyle='#38bdf8'; ctx.fill();
-          ctx.fillStyle='#101820'; ctx.font='bold 12px sans-serif'; ctx.textAlign='center';
-          ctx.fillText(NOTES[(TUNING[string]+fret)%12],x,y+4);
-        }
-        return;
-      }
       function drawFreeNoteMarker(p) {
         const x = p.fret === 0 ? marginX - 18 : marginX + (p.fret - 0.5) * fretWidth;
         const y = marginY + p.string * stringSpacing;
@@ -1939,7 +1923,7 @@
     }
 
     canvas.addEventListener('click', (e) => {
-      if (!drawing && !state.freeMode) return;
+      if (!state.freeMode) return;
       const rect = canvas.getBoundingClientRect();
       const x = (e.clientX - rect.left) * (1100 / rect.width);
       const y = (e.clientY - rect.top) * (220 / rect.height);
@@ -1954,10 +1938,7 @@
       if (x < marginX) f = 0;
       else f = Math.max(1, Math.min(15, Math.ceil((x - marginX) / fretWidth)));
 
-      if (drawing) {
-        if(drawn.get(s)===f) drawn.delete(s); else drawn.set(s,f);
-        renderFretboard(displayedVoicing);
-      } else toggleFreeNote(s, f);
+      toggleFreeNote(s, f);
     });
 
     function toggleFreeNote(s, f) {
@@ -2943,32 +2924,6 @@
         updateApp();
       }
     });
-
-    if (window.parent !== window && new URLSearchParams(location.search).has('chordcraft')) {
-      document.body.classList.add('chordcraft-embed');
-      const bar=document.createElement('div');
-      bar.className='controls-bar';
-      bar.innerHTML='<button type="button" class="btn btn-secondary" aria-pressed="false">Draw chord</button><input aria-label="Captured chord name" placeholder="Chord name" maxlength="48"><button type="button" class="btn btn-primary">Add to song flow</button><span role="status"></span>';
-      canvas.parentElement.after(bar);
-      const [draw,name,capture,status]=bar.children;
-      draw.onclick=()=>{
-        drawing=!drawing; draw.setAttribute('aria-pressed',String(drawing));
-        draw.textContent=drawing?'Finish drawing':'Draw chord';
-        renderFretboard(displayedVoicing);
-        status.textContent=drawing?'Tap a fret per string. Tap again to mute.':'';
-      };
-      capture.onclick=()=>{
-        const positions=drawing?[...drawn].map(([string,fret])=>({string,fret})):displayedVoicing?.notes;
-        if(!positions?.length){status.textContent='Select notes to capture.';return}
-        if(drawing && !name.value.trim()){name.focus();status.textContent='Name your drawn chord.';return}
-        const notes=positions.slice().sort((a,b)=>b.string-a.string).map(n=>[64,59,55,50,45,40][n.string]+n.fret);
-        const shot=document.createElement('canvas');shot.width=1100;shot.height=220;
-        const brush=shot.getContext('2d');brush.fillStyle='#09090b';brush.fillRect(0,0,1100,220);brush.drawImage(canvas,0,0,1100,220);
-        const label=name.value.trim()||getChordName(state.key,state.degreeIndex,state.mode,state.chordType);
-        parent.postMessage({type:'chordcraft-capture',name:label,notes,image:shot.toDataURL('image/jpeg',.88)},location.origin);
-        status.textContent=label+' added to song flow.';
-      };
-    }
 
     function saveFavorite(includeImage=false) {
       const chordName = getChordName(state.key, state.degreeIndex, state.mode, state.chordType);

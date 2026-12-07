@@ -112,7 +112,8 @@ input.wave-swatch{position:absolute;right:5px;top:50%;transform:translateY(-50%)
 (()=>{
 'use strict';
 const isiOSDevice=/iPhone|iPad|iPod/i.test(`${navigator.userAgent} ${navigator.platform}`)||(/Macintosh/i.test(navigator.userAgent)&&navigator.maxTouchPoints>1)||navigator.userAgentData?.platform==='iOS',portraitQuery=window.matchMedia('(orientation: portrait)');
-function updateOrientationPrompt(){const viewport=window.visualViewport,portrait=portraitQuery.matches||(viewport?viewport.height>=viewport.width:window.innerHeight>=window.innerWidth);document.documentElement.classList.toggle('landscape-required',isiOSDevice&&portrait)}
+const chordCraftEmbed=parent!==window && new URLSearchParams(location.search).get('chordcraft')==='1';
+function updateOrientationPrompt(){const viewport=window.visualViewport,portrait=portraitQuery.matches||(viewport?viewport.height>=viewport.width:window.innerHeight>=window.innerWidth);document.documentElement.classList.toggle('landscape-required',isiOSDevice&&portrait&&!chordCraftEmbed)}
 updateOrientationPrompt();portraitQuery.addEventListener?.('change',updateOrientationPrompt);window.addEventListener('orientationchange',updateOrientationPrompt);window.addEventListener('resize',updateOrientationPrompt);window.visualViewport?.addEventListener('resize',updateOrientationPrompt);
 const $=id=>document.getElementById(id), NOTE_NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'], FLAT_NAMES=['C','D♭','D','E♭','E','F','G♭','G','A♭','A','B♭','B'];
 const COLORS=['#ff655e','#52a9ff','#51ce91','#f3c44f','#c783ec','#f28ab1','#42c7c1','#f2f0e8'];
@@ -126,11 +127,11 @@ function updateHistoryButtons(){$('undoBtn').disabled=!undoStack.length;$('redoB
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function parseNote(s){const m=String(s).trim().match(/^([A-Ga-g])([#♯b♭]?)(-?\d+)$/);if(!m)return null;const base={C:0,D:2,E:4,F:5,G:7,A:9,B:11}[m[1].toUpperCase()]+({'#':1,'♯':1,'b':-1,'♭':-1,'':0}[m[2]]);return (Number(m[3])+1)*12+base}
 function midiName(midi){return (state.flatNames?FLAT_NAMES:NOTE_NAMES)[((midi%12)+12)%12]+(Math.floor(midi/12)-1)}
-function tuning(){if(state.tuning==='custom'){const a=state.customTuning.split(/[\s,]+/).filter(Boolean);while(a.length<state.strings)a.push(TUNINGS.standard[a.length%TUNINGS.standard.length]);return a.slice(0,state.strings)}const base=TUNINGS[state.tuning]||TUNINGS.standard;if(base.length===state.strings)return [...base];if(state.instrument==='bass')return [...TUNINGS.bass,...TUNINGS.standard].slice(0,state.strings);if(state.instrument==='ukulele')return [...TUNINGS.ukulele,...TUNINGS.standard].slice(0,state.strings);if(state.strings===7)return ['A1',...TUNINGS.standard];if(state.strings===8)return ['F#1','A1',...TUNINGS.standard];if(state.strings<6)return TUNINGS.standard.slice(6-state.strings);return [...TUNINGS.standard,...Array.from({length:state.strings-6},(_,i)=>`${['A','D'][i%2]}${5+Math.floor(i/2)}`)]}
+function tuning(diagram=state){if(diagram.tuning==='custom'){const a=diagram.customTuning.split(/[\s,]+/).filter(Boolean);while(a.length<diagram.strings)a.push(TUNINGS.standard[a.length%TUNINGS.standard.length]);return a.slice(0,diagram.strings)}const base=TUNINGS[diagram.tuning]||TUNINGS.standard;if(base.length===diagram.strings)return [...base];if(diagram.instrument==='bass')return [...TUNINGS.bass,...TUNINGS.standard].slice(0,diagram.strings);if(diagram.instrument==='ukulele')return [...TUNINGS.ukulele,...TUNINGS.standard].slice(0,diagram.strings);if(diagram.strings===7)return ['A1',...TUNINGS.standard];if(diagram.strings===8)return ['F#1','A1',...TUNINGS.standard];if(diagram.strings<6)return TUNINGS.standard.slice(6-diagram.strings);return [...TUNINGS.standard,...Array.from({length:diagram.strings-6},(_,i)=>`${['A','D'][i%2]}${5+Math.floor(i/2)}`)]}
 function tuningMidi(){return tuning().map(parseNote)}function actualFrets(){return state.view==='box'?5:Number(state.frets)}function visibleStart(){return state.view==='box'?Math.max(1,Number(state.position)||1):0}
 function noteKey(s,f){return `${s}:${f}`}function pc(m){return ((m%12)+12)%12}
 function displayDot(s,f,n){if(state.labelMode==='finger')return n.finger||'';const midi=(tuningMidi()[s]||40)+f;if(state.labelMode==='note')return midiName(midi).replace(/-?\d+$/,'');if(state.labelMode==='interval'){const sem=(pc(midi)-Number(state.root)+12)%12;return ({0:'R',1:'♭2',2:'2',3:'m3',4:'M3',5:'4',6:'♭5',7:'5',8:'♭6',9:'6',10:'♭7',11:'7'})[sem]}return ''}
-function markerSvg(s,f,x,y,arr,forPrint){return arr.map((n,i)=>{const dx=arr.length>1?(i===0?-8:8):0,dy=arr.length>1?(i===0?-3:3):0,cx=x+dx,cy=y+dy,shape=n.shape||'circle',selected=selectedMark&&!forPrint&&selectedMark.s===s&&selectedMark.f===f&&selectedMark.i===i,label=displayDot(s,f,n);const shapeEl=shape==='square'?`<rect x="${cx-12}" y="${cy-12}" width="24" height="24" rx="4" fill="${n.color}" stroke="#ffffff" stroke-width="${selected?4:2}"/>`:shape==='diamond'?`<path d="M ${cx} ${cy-14} L ${cx+14} ${cy} L ${cx} ${cy+14} L ${cx-14} ${cy} Z" fill="${n.color}" stroke="#ffffff" stroke-width="${selected?4:2}"/>`:`<circle cx="${cx}" cy="${cy}" r="14" fill="${n.color}" stroke="#ffffff" stroke-width="${selected?4:2}"/>`;return `<g class="mark" data-s="${s}" data-f="${f}" data-i="${i}" style="cursor:pointer">${shapeEl}${label?`<text x="${cx}" y="${cy+4}" text-anchor="middle" fill="#fff" stroke="#0009" stroke-width="1" paint-order="stroke" font-size="${label.length>2?9:11}" font-family="Arial,sans-serif" font-weight="700" pointer-events="none">${escapeHtml(label)}</text>`:''}</g>`}).join('')}
+function markerSvg(s,f,x,y,arr,forPrint){return arr.map((n,i)=>{const dx=arr.length>1?(i===0?-8:8):0,dy=arr.length>1?(i===0?-3:3):0,cx=x+dx,cy=y+dy,shape=n.shape||'circle',selected=selectedMark&&!forPrint&&selectedMark.s===s&&selectedMark.f===f&&selectedMark.i===i,label=displayDot(s,f,n);const shapeEl=shape==='square'?`<rect x="${cx-12}" y="${cy-12}" width="24" height="24" rx="4" fill="${n.color}" stroke="#ffffff" stroke-width="${selected?4:2}"/>`:shape==='diamond'?`<path d="M ${cx} ${cy-14} L ${cx+14} ${cy} L ${cx} ${cy+14} L ${cx-14} ${cy} Z" fill="${n.color}" stroke="#ffffff" stroke-width="${selected?4:2}"/>`:`<circle cx="${cx}" cy="${cy}" r="14" fill="${n.color}" stroke="#ffffff" stroke-width="${selected?4:2}"/>`;return `<g class="mark" data-x="${cx}" data-y="${cy}" data-s="${s}" data-f="${f}" data-i="${i}" style="cursor:pointer">${shapeEl}${label?`<text x="${cx}" y="${cy+4}" text-anchor="middle" fill="#fff" stroke="#0009" stroke-width="1" paint-order="stroke" font-size="${label.length>2?9:11}" font-family="Arial,sans-serif" font-weight="700" pointer-events="none">${escapeHtml(label)}</text>`:''}</g>`}).join('')}
 function renderSvg(forPrint=false,layoutVersion=4){
   if(layoutVersion<4)return renderPreviousSvg(forPrint,layoutVersion);
   const strings=Number(state.strings),frets=actualFrets(),box=state.view==='box';
@@ -208,7 +209,7 @@ function renderBoard(){const host=$('fretboard');host.outerHTML=renderSvg();$('f
 function syncControls(){initRoot();if(state.labelMode==='finger'){state.labelMode='off';persist()}for(const id of ['instrument','stringCount','tuning','viewMode','position','fretCount','labelMode','rootNote']){if($(id))$(id).value=String(({fretCount:state.frets,stringCount:state.strings,viewMode:state.view,rootNote:state.root})[id]??state[id])} $('leftHanded').checked=state.leftHanded;$('spelling').value=state.flatNames?'flat':'sharp';$('customTuning').value=state.customTuning;$('customTuningWrap').classList.toggle('hidden',state.tuning!=='custom');$('positionWrap').classList.toggle('hidden',state.view!=='box');$('viewToggle').textContent=state.view==='box'?'5-Fret Window':'Full Neck';$('viewToggle').setAttribute('aria-pressed',String(state.view==='box'));$('spellingToggle').textContent=state.flatNames?'♭ Flats':'♯ Sharps';$('spellingToggle').setAttribute('aria-pressed',String(state.flatNames));$('spellingToggle').setAttribute('aria-label',`Use ${state.flatNames?'sharps':'flats'}`);$('spellingToggle').title=`Spelling: ${state.flatNames?'flats':'sharps'}`;$('songTitle').value=state.projectTitle;$('songNotes').value=state.songNotes;updateRootPicker()}
 function drawPalette(){const root=$('palette');root.innerHTML=COLORS.map(c=>`<button type="button" class="swatch-btn${c===state.color?' active':''}" data-color="${c}" style="background:${c}" aria-label="Select ${c} marker color" title="${c}"></button>`).join('');$('shapePicks').querySelectorAll('[data-shape]').forEach(b=>b.classList.toggle('active',b.dataset.shape===state.shape));$('shapeCycleBtn').textContent=`${({circle:'● Circle',square:'■ Square',diamond:'◆ Diamond'})[state.shape]||'● Circle'}`}
 function renderLibrary(){const list=$('savedList');$('savedCount').textContent=`${state.library.length} saved`;list.innerHTML=state.library.length?state.library.map((d,i)=>`<div class="list-row${d.id===state.activeId?' active':''}"><div class="list-row-main" data-load="${escapeHtml(d.id)}"><strong>${escapeHtml(d.title||'Untitled diagram')}</strong><small>${escapeHtml(d.kind||'Fretboard')} · ${d.strings} strings · ${new Date(d.updated||Date.now()).toLocaleDateString()}</small></div><div class="list-actions"><button class="icon-button" type="button" data-add="${escapeHtml(d.id)}" title="Add to song sheet">＋</button><button class="icon-button" type="button" data-delete="${escapeHtml(d.id)}" title="Delete diagram">×</button></div></div>`).join(''):'<div class="empty">Your saved shapes will appear here. Use one library for chords, scale positions, and song-specific fingerings.</div>';renderSheet()}
-function snapshot(){return {title:state.title,strings:state.strings,tuning:state.tuning,customTuning:state.customTuning,frets:state.frets,view:state.view,position:state.position,orientation:state.orientation,leftHanded:state.leftHanded,labelMode:state.labelMode,root:state.root,flatNames:state.flatNames,notes:copy(state.notes),stringModes:copy(state.stringModes)}}
+function snapshot(){return {instrument:state.instrument,title:state.title,strings:state.strings,tuning:state.tuning,customTuning:state.customTuning,frets:state.frets,view:state.view,position:state.position,orientation:state.orientation,leftHanded:state.leftHanded,labelMode:state.labelMode,root:state.root,flatNames:state.flatNames,notes:copy(state.notes),stringModes:copy(state.stringModes)}}
 function loadDiagram(d){checkpoint();Object.assign(state,d.state);state.activeId=d.id;persist();selectedMark=null;syncControls();renderAll();toast(`Loaded ${d.title}`)}
 function saveDiagram(asCopy=false){const title=prompt(asCopy?'Name the copy':'Name this diagram',asCopy?state.title+' (copy)':state.title==='Untitled diagram'?'New chord or scale':state.title);if(title===null)return;checkpoint();state.title=title.trim()||'Untitled diagram';const id=(!asCopy&&state.activeId)||`${Date.now()}-${Math.random().toString(36).slice(2,7)}`;const item={id,title:state.title,kind:state.labelMode==='interval'?'Scale / chord map':'Fretboard diagram',strings:state.strings,updated:Date.now(),state:snapshot()};const idx=state.library.findIndex(x=>x.id===id);if(idx>=0)state.library[idx]=item;else state.library.unshift(item);state.activeId=id;persist();renderAll();toast('Diagram saved to this browser.')}
 function addToSheet(id){const item=state.library.find(d=>d.id===id);if(!item)return;checkpoint();state.sheet.push({id:`${Date.now()}-${Math.random().toString(36).slice(2,6)}`,diagramId:id,title:item.title,note:''});persist();renderSheet();toast('Added to song sheet.')}
@@ -296,6 +297,25 @@ function cropSvg(entry){
 }
 const imageUrl=svg=>'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
 
+async function sendCapture(entry,index){
+  const svg=cropSvg(entry),box=entry.box;
+  const marks=new DOMParser().parseFromString(svg,'image/svg+xml').querySelectorAll('g.mark');
+  const pitches=tuning(entry.state).map(parseNote),positions=new Map();
+  for(const mark of marks){
+    const {x,y,s,f}=mark.dataset;
+    if(+x<box.x||+x>box.x+box.width||+y<box.y||+y>box.y+box.height)continue;
+    const midi=pitches[s]+Number(f);
+    if(pitches[s]!=null && Number.isInteger(midi) && midi>=0 && midi<=127)positions.set(noteKey(s,f),midi);
+  }
+  const scale=Math.min(3,1800/Math.max(box.width,box.height));
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(box.width*scale));canvas.height=Math.max(1,Math.round(box.height*scale));
+  const ctx=canvas.getContext('2d');ctx.fillStyle='#18181b';ctx.fillRect(0,0,canvas.width,canvas.height);
+  await drawPage(svg,ctx,0,0,canvas.width,canvas.height);
+  parent.postMessage({type:'chordcraft-capture',name:entry.label.trim()||'Capture '+(index+1),
+    image:canvas.toDataURL('image/jpeg',.95),notes:[...positions.values()].sort((a,b)=>a-b),root:entry.state.root},location.origin);
+}
+
 let lastSlate;
 function syncSlate(){
   if(lastSlate!==state.slate)renderSlate();
@@ -316,7 +336,14 @@ function renderSlate(){
     const remove=document.createElement('button');
     remove.className='button small';remove.textContent='×';remove.setAttribute('aria-label',`Remove capture ${i+1}`);
     remove.onclick=()=>{checkpoint();state.slate.splice(i,1);persist();renderSlate()};
-    card.append(img,input,remove);list.append(card);
+    card.append(img,input,remove);
+    if(chordCraftEmbed){
+      const send=document.createElement('button');
+      send.type='button';send.className='button small primary';send.textContent='Add to ChordCraft';
+      send.onclick=async()=>{send.disabled=true;try{await sendCapture(entry,i)}catch{toast('Could not transfer this capture. Please try again.')}finally{send.disabled=false}};
+      card.append(send);
+    }
+    list.append(card);
   });
   $('slateNotes').value=state.slateNotes;
   updateSlateActions();
