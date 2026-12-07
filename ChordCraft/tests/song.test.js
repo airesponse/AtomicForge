@@ -19,3 +19,20 @@ test('all factory patterns repeat at the bar line and rests schedule no attacks'
  }
  assert.deepEqual(strokeEvents('--------',8,.5),[]);
 });
+
+test('cycling triads offers distinct playable inversions and captures the displayed fingering',async()=>{
+ const {positionsFor,diagram,tuning}=await import('../src/song.js');
+ for(let root=0;root<12;root++)for(const intervals of [[0,4,7],[0,3,7],[0,3,6],[0,4,8]])for(const capo of [0,5,12]){
+  const chord={name:'Test',root,notes:intervals.map(n=>(root+n)%12)};
+  const choices=positionsFor(chord,'Triad',capo), bassNotes=new Set();
+  assert.equal(new Set(choices.map(f=>f.join(','))).size,choices.length);
+  for(const frets of choices){
+   const card=makeCard(chord,1,'Triad',capo,'Verse',frets);
+   const notes=frets.flatMap((f,i)=>f<0?[]:[tuning[i]+capo+f]);
+   assert.equal(notes.length,3);assert.deepEqual(card.notes,notes);
+   assert.deepEqual(new Set(notes.map(n=>n%12)),new Set(chord.notes));
+   assert.equal(card.image,diagram(frets,capo));bassNotes.add(Math.min(...notes)%12);
+  }
+  assert.equal(bassNotes.size,3);
+ }
+});

@@ -37,6 +37,42 @@ export function fingering(chord,shape,capo) {
  }
  return best;
 }
+// Walk adjacent string sets in four-fret windows. Keep one comfortable shape
+// per window and string set, then discard repeats from overlapping windows.
+export function positionsFor(chord,shape,capo){
+ const first=fingering(chord,shape,capo);
+ const choices=[first],seen=new Set([first.join(',')]);
+ const compact=shape==='Triad',power=shape==='Power chord';
+ const tones=power?[chord.root,(chord.root+7)%12]:chord.notes;
+ const count=compact?tones.length:power?3:Math.max(4,tones.length);
+ for(let start=shape==='Barre shape'?1:0;start<=Math.min(15,22-capo);start++){
+  for(let bass=6-count;bass>=0;bass--){
+   const frets=Array(6).fill(-1);
+   let best=null,bestScore=Infinity;
+   function place(string,used){
+    if(string===6 || (compact||power) && string-bass===count){
+     if(tones.every(note=>used.includes(note))){
+      const played=frets.filter(f=>f>=0);
+      const score=played.reduce((sum,f)=>sum+f-start,0);
+      if(score<bestScore){best=frets.slice();bestScore=score}
+     }
+     return;
+    }
+    for(let fret=start;fret<=Math.min(start+3,22-capo);fret++){
+     const note=(tuning[string]+capo+fret)%12;
+     if(!tones.includes(note) || (power && string===bass && note!==chord.root))continue;
+     frets[string]=fret;
+     place(string+1,[...used,note]);
+     frets[string]=-1;
+    }
+   }
+   place(bass,[]);
+   if(best && !seen.has(best.join(','))){choices.push(best);seen.add(best.join(','))}
+  }
+ }
+ return choices;
+}
+
 export function diagram(frets,capo=0){
  const positive=frets.filter(f=>f>0), start=Math.max(1,Math.max(...positive)-3);
  const x=i=>27+i*20,y=i=>33+i*21;
@@ -49,8 +85,7 @@ export function diagram(frets,capo=0){
  svg+=`<text x="80" y="136">${capo?'Capo '+capo+' · relative frets':'E  A  D  G  B  e'}</text></g></svg>`;
  return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
 }
-export function makeCard(chord,bars,shape,capo,section){
- const frets=fingering(chord,shape,capo);
+export function makeCard(chord,bars,shape,capo,section,frets=fingering(chord,shape,capo)){
  if(!frets)return null;
  return {name:chord.name,bars,section,image:diagram(frets,capo),notes:frets.flatMap((f,i)=>f<0?[]:[tuning[i]+capo+f]),root:chord.root};
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Soundfont from 'soundfont-player';
-import { patterns,makeCard,strokeEvents } from './song.js';
+import { patterns,makeCard,positionsFor,strokeEvents } from './song.js';
 import { SongFlow,Sheet } from './SongFlow.jsx';
 import { readSongs,writeSong,deleteSong } from './songStore.js';
 import { songPdf } from './songPdf.js';
@@ -130,7 +130,17 @@ export default function App(){
  },[sectionName]);
  const scale=useMemo(()=>scaleFor(key,mode),[key,mode]);
  const chords=useMemo(()=>progression.map(c=>chordFor(c.degree,key,mode,c.suffix)),[progression,key,mode]);
- const builderCards=useMemo(()=>chords.map((chord,i)=>makeCard(chord,progression[i].bars||1,voicing,capo,sectionName||'Verse')),[chords,progression,voicing,capo,sectionName]);
+ const choicesByChord=useMemo(()=>chords.map((chord,i)=>positionsFor(chord,progression[i].shape||voicing,capo)),[chords,progression,voicing,capo]);
+ function selectedPosition(i){
+  const saved=progression[i].position;
+  return Math.max(0,choicesByChord[i].findIndex(f=>f.join(',')===saved));
+ }
+ const builderCards=chords.map((chord,i)=>makeCard(chord,progression[i].bars||1,progression[i].shape||voicing,capo,sectionName||'Verse',choicesByChord[i][selectedPosition(i)]));
+ function cyclePosition(i,step){
+  const choices=choicesByChord[i];
+  const next=(selectedPosition(i)+step+choices.length)%choices.length;
+  update(i,{position:choices[next].join(',')});
+ }
  function append(cards){setFlow(old=>[...old,...cards.map(card=>({...card,id:crypto.randomUUID()}))]);notify('Added to song flow')}
  function printSheet(cards){setPrinted(cards);const previous=document.title;document.title=projectName||'ChordCraft';window.addEventListener('afterprint',()=>{document.title=previous},{once:true});requestAnimationFrame(()=>requestAnimationFrame(()=>window.print()))}
  async function downloadSheet(cards){try{await songPdf(projectName,meta,cards)}catch{notify('Opening the printable sheet. Choose Save as PDF.');printSheet(cards)}}
@@ -250,7 +260,7 @@ export default function App(){
  return <div className="app-shell">
   <header className="topbar"><a className="brand" href="#"><span className="brand-mark"><img src="../atomic-forge-logo.png" width="37" height="37" alt="" style={{display:"block", borderRadius:"inherit"}} /></span><span><strong>chordcraft</strong><small>SONGWRITING STUDIO</small></span></a><div className="topbar-right"><a className="return-atomic-forge" href="../index.html" aria-label="Return to Atomic Forge" title="Return to Atomic Forge"><ArrowLeft size={15}/> <span>Atomic Forge</span></a><span className="autosave"><i className="status-dot"/> Local workspace</span><button className="icon-button" onClick={exportProject} title="Export project"><Download size={17}/></button><button className="save-top" onClick={save}><Save size={16}/> Save song</button></div></header>
   <nav className="studio-tabs" aria-label="ChordCraft views">{[['studio','Song studio'],['art','Fretboard Art']].map(([id,label])=><button key={id} aria-pressed={tab===id} onClick={()=>{setTab(id);if(id==='art'){setVisited(true);stop()}}}>{label}</button>)}</nav>
-  {visited&&<iframe ref={frame} hidden={tab!=='art'} className="art-frame" title="Fretboard Art chord capture" src="../FretboardArt.html?chordcraft=1"/>}
+  {visited&&<iframe ref={frame} hidden={tab!=='art'} className="art-frame" onLoad={e=>{const doc=e.currentTarget.contentDocument;const wave=doc?.getElementById('fretboardAudioCanvas')?.closest('.visualizer-container');if(wave)wave.style.display='none'}} title="Fretboard Art chord capture" src="../FretboardArt.html?chordcraft=1"/>}
   <main hidden={tab!=='studio'} className="workspace">
    <section className="welcome-row"><div><div className="eyebrow"><Sparkles size={14}/> YOUR NEXT SONG STARTS HERE</div><h1>Find the feeling.<br/><em>Build the progression.</em></h1><p className="intro">Explore chords, hear how they move, and turn the ideas worth keeping into a song.</p></div><div className="project-field"><label>WORKING TITLE</label><input value={projectName} onChange={e=>setProjectName(e.target.value)} maxLength={70}/><span className="field-hint"><Music2 size={13}/> Saved ideas stay in this browser.</span></div></section>
 
@@ -270,6 +280,14 @@ export default function App(){
      <div className="chord-list">{progression.map((item,index)=>{const chord=chords[index];return <article key={index} className={`chord-card ${activeIndex===index?'is-playing':''}`}>
       <div className="chord-card-head"><span className="chord-index">{String(index+1).padStart(2,'0')}</span><div className="card-actions"><button title="Move left" disabled={index===0} onClick={()=>move(index,-1)}>←</button><button title="Move right" disabled={index===progression.length-1} onClick={()=>move(index,1)}>→</button><button title="Remove chord" onClick={()=>{setProgression(p=>p.filter((_,i)=>i!==index));if(activeIndex===index)stop()}}><Trash2 size={13}/></button></div></div>
       <button className="chord-play" onClick={()=>{setActiveIndex(index);soundChord(index)}}><span className="chord-name">{chord.name}</span><span className="roman">{chord.roman}</span><span className="mini-piano">{chord.notes.map((n,i)=><i key={i} className={i===0?'root-key':''}/>)}</span><span className="play-hint"><Play size={12} fill="currentColor"/> PLAY CHORD</span></button>
+      <div className="position-picker">
+       <select aria-label={chord.name+' voicing style'} value={item.shape||''} onChange={e=>update(index,{shape:e.target.value,position:null})}>
+        <option value="">Default · {voicing}</option>{VOICINGS.map(v=><option key={v} value={v}>{v}</option>)}
+       </select>
+       <div><button aria-label={'Previous '+chord.name+' position'} onClick={()=>cyclePosition(index,-1)}>‹</button>
+        <span aria-live="polite">Position {selectedPosition(index)+1} / {choicesByChord[index].length}</span>
+        <button aria-label={'Next '+chord.name+' position'} onClick={()=>cyclePosition(index,1)}>›</button></div>
+      </div>
       {builderCards[index]&&<button className="add-shape" onClick={()=>append([builderCards[index]])}><img src={builderCards[index].image} alt={chord.name+' fretboard'}/>＋ Add to song</button>}
       <div className="chord-card-bottom"><label>CHORD / COLOUR</label><select value={`${item.degree}:${item.suffix===undefined?'auto':item.suffix}`} onChange={e=>{const [d,s]=e.target.value.split(':');update(index,{degree:+d,suffix:s==='auto'?undefined:s})}}>{Array.from({length:7},(_,d)=><optgroup key={d} label={`${roman[d]} · ${chordFor(d,key,mode).name}`}>{['auto','','m','7','maj7','m7','dim','aug','sus2','sus4','add9'].map(s=>{const suffix=s==='auto'?undefined:s;const c=chordFor(d,key,mode,suffix);return <option key={s} value={`${d}:${s==='auto'?'auto':s}`}>{s==='auto'?`${c.name} · diatonic`:c.name}</option>})}</optgroup>)}</select></div>
       <div className="bars-row"><span>Length</span><div className="bar-stepper"><button onClick={()=>update(index,{bars:Math.max(1,(item.bars||1)-1)})}>−</button><b>{item.bars||1} bar{item.bars>1?'s':''}</b><button onClick={()=>update(index,{bars:Math.min(8,(item.bars||1)+1)})}>+</button></div></div>
