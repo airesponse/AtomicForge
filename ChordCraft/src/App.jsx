@@ -3,6 +3,7 @@ import Soundfont from 'soundfont-player';
 import { patterns,makeCard,positionsFor,strokeEvents } from './song.js';
 import { SongFlow,Sheet } from './SongFlow.jsx';
 import { readSongs,writeSong,deleteSong } from './songStore.js';
+import SongDirections from './SongDirections.jsx';
 import { songPdf } from './songPdf.js';
 import { midiToNote } from './audioEngine.js';
 import {
@@ -111,6 +112,7 @@ export default function App(){
  const [flow,setFlow]=useState([]),[printed,setPrinted]=useState([]);
  const [custom,setCustom]=useState(()=>{try{return JSON.parse(localStorage.getItem('chordcraft-strums')||'[]')}catch{return []}});
  const [draft,setDraft]=useState('D-DU-UDU'),[patternName,setPatternName]=useState('');
+ const [previewTitle,setPreviewTitle]=useState(null);
  const [songPlaying,setSongPlaying]=useState(false);
  const frame=useRef(null),songMode=useRef(false),flowRef=useRef(flow);
  flowRef.current=flow;
@@ -194,24 +196,24 @@ export default function App(){
    if(opts.bassOn??bassOn)for(let bar=0;bar<card.bars;bar++)inst.play(midiToNote(bass),now+bar*4*beat,{duration:beat*1.8,gain:.38});
   }catch(e){console.error(e);notify('Instrument audio could not load. Check your connection and try again.')}
  }
- function stop(){songMode.current=false;setSongPlaying(false);stopRef.current=true;playToken.current++;soundRequestRef.current++;clearTimeout(timerRef.current);try{instrumentRef.current?.stop?.()}catch{};setPlaying(false);setActiveIndex(-1)}
- async function start(asSong=false){
-  stop();songMode.current=asSong;setSongPlaying(asSong);
-  if(!(asSong?flowRef.current:playbackSettingsRef.current.progression).length)return;stopRef.current=false;setPlaying(true);const token=++playToken.current;++soundRequestRef.current;
+ function stop(){setPreviewTitle(null);songMode.current=false;setSongPlaying(false);stopRef.current=true;playToken.current++;soundRequestRef.current++;clearTimeout(timerRef.current);try{instrumentRef.current?.stop?.()}catch{};setPlaying(false);setActiveIndex(-1)}
+ async function start(asSong=false,preview=null,title=null){
+  stop();songMode.current=asSong||!!preview;setSongPlaying(asSong);setPreviewTitle(title);
+  if(!(preview||(asSong?flowRef.current:playbackSettingsRef.current.progression)).length)return;stopRef.current=false;setPlaying(true);const token=++playToken.current;++soundRequestRef.current;
   let i=0;
   const step=async()=>{
    if(stopRef.current||token!==playToken.current)return;
-   const settings=playbackSettingsRef.current;const cards=asSong?flowRef.current:settings.builderCards;
+   const settings=playbackSettingsRef.current;const cards=preview||(asSong?flowRef.current:settings.builderCards);
    if(!cards.length){stop();return}if(i>=cards.length)i=0;
-   setActiveIndex(asSong?-1:i);await soundChord(i,{...settings,card:cards[i],requestId:soundRequestRef.current});
+   setActiveIndex(asSong||preview?-1:i);await soundChord(i,{...settings,card:cards[i],requestId:soundRequestRef.current});
    if(stopRef.current||token!==playToken.current)return;
    const latest=playbackSettingsRef.current,bars=cards[i].bars,beat=60000/latest.bpm;
    const mult=latest.feel==='Half-time'?1.5:latest.feel==='Double-time'?.5:1;
    const delay=beat*4*bars*mult;
    i++;
    if(i>=cards.length){
-    if(loopRef.current)i=0;
-    else{timerRef.current=setTimeout(()=>{if(token!==playToken.current)return;if(loopRef.current){i=0;step();return}stop()},delay);return}
+    if(!preview&&loopRef.current)i=0;
+    else{timerRef.current=setTimeout(()=>{if(token!==playToken.current)return;if(!preview&&loopRef.current){i=0;step();return}stop()},delay);return}
    }
    timerRef.current=setTimeout(step,delay);
   };step();
@@ -295,7 +297,7 @@ export default function App(){
      {progression.length<12&&<button className="add-chord" onClick={()=>add()}><span><Plus size={20}/></span><b>Add chord</b><small>Keep the idea moving</small></button>}</div>
      <div className="board-footer"><span><Info size={14}/> Try changing one chord at a time to hear the difference.</span><button onClick={()=>{stop();setProgression([{degree:0,bars:1},{degree:4,bars:1},{degree:5,bars:1},{degree:3,bars:1}])}}><RotateCcw size={13}/> Reset</button></div>
     </div>
-    <div className="playback-bar"><button className={`main-play ${playing?'playing':''}`} onClick={()=>playing?stop():start()} disabled={(loading&&!playing)||!progression.length}>{playing?<><Square size={15} fill="currentColor"/> Stop</>:<><Play size={16} fill="currentColor"/> Play progression</>}</button><button type="button" className={`loop-toggle ${loopPlayback?'enabled':''}`} aria-pressed={loopPlayback} onClick={()=>{const next=!loopRef.current;loopRef.current=next;setLoopPlayback(next)}}><Repeat size={15}/><span>Loop</span><span className="loop-state">{loopPlayback?'On':'Off'}</span></button><div className="playback-meta"><span className="equalizer"><i/><i/><i/><i/><i/></span><span>{playing?`Playing chord ${activeIndex+1} of ${progression.length}`:loading?'Loading instrument…':'Ready when you are'}</span></div><button className="text-button" onClick={exportMidiFile}><Music size={15}/> Export MIDI</button><button className="text-button" disabled={!builderCards.length} onClick={()=>downloadSheet(builderCards)}><Download size={15}/> Progression PDF</button><button className="text-button" onClick={exportText}>Text sheet</button></div>
+    <div className="playback-bar"><button className={`main-play ${playing?'playing':''}`} onClick={()=>playing?stop():start()} disabled={(loading&&!playing)||!progression.length}>{playing?<><Square size={15} fill="currentColor"/> Stop</>:<><Play size={16} fill="currentColor"/> Play progression</>}</button><button type="button" className={`loop-toggle ${loopPlayback?'enabled':''}`} aria-pressed={loopPlayback} onClick={()=>{const next=!loopRef.current;loopRef.current=next;setLoopPlayback(next)}}><Repeat size={15}/><span>Loop</span><span className="loop-state">{loopPlayback?'On':'Off'}</span></button><div className="playback-meta"><span className="equalizer"><i/><i/><i/><i/><i/></span><span>{previewTitle?`Previewing ${previewTitle}`:songPlaying?'Playing song flow':playing?`Playing chord ${activeIndex+1} of ${progression.length}`:loading?'Loading instrument…':'Ready when you are'}</span></div><button className="text-button" onClick={exportMidiFile}><Music size={15}/> Export MIDI</button><button className="text-button" disabled={!builderCards.length} onClick={()=>downloadSheet(builderCards)}><Download size={15}/> Progression PDF</button><button className="text-button" onClick={exportText}>Text sheet</button></div>
 
     <SongFlow cards={flow} setCards={setFlow} section={sectionName} setSection={setSectionName} addSection={()=>append(builderCards)} play={()=>songPlaying?stop():start(true)} playing={songPlaying} download={()=>downloadSheet(flow)} print={()=>printSheet(flow)}/>
     <section className="theory-panel"><button className="theory-toggle" onClick={()=>setShowTheory(v=>!v)}><span className="section-icon small"><CircleHelp size={16}/></span><span><b>Understand the movement</b><small>Helpful theory, only when you want it.</small></span><ChevronDown className={showTheory?'rotated':''} size={17}/></button>{showTheory&&<div className="theory-content"><div className="theory-item"><span className="theory-number">01</span><div><b>Key centre</b><p><strong>{key} {mode.toLowerCase()}</strong> is your tonal home. The first chord often feels settled, but you don't have to begin or end there.</p></div></div><div className="theory-item"><span className="theory-number">02</span><div><b>Harmonic motion</b><p>{chords.map(c=>c.name).join(' → ')}. Listen for tension before each change and how strongly the next chord feels like a resolution.</p></div></div><div className="theory-item"><span className="theory-number">03</span><div><b>Borrowed chord experiment</b><p>Switch a chord to a minor, seventh, sus, or add9 colour. In a major key, try borrowing ♭VII or iv from the parallel minor for a classic-rock or cinematic shift.</p></div></div></div>}</section>
@@ -327,6 +329,7 @@ export default function App(){
     </section>
     <section className="sections-panel"><div className="panel-heading compact"><span className="section-icon"><Layers3 size={16}/></span><div><h2>Build your song</h2><p>Save separate verse, chorus, bridge, and intro ideas.</p></div></div><button className="save-section" onClick={saveSection}><Plus size={15}/> Save current as {sectionName}</button>{sections.length>0&&<div className="section-saved-list">{sections.map(s=><button key={s.id} onClick={()=>loadSaved(s)}><span>{s.sectionName}</span><small>{s.key} {s.mode} · {s.progression.map(c=>chordFor(c.degree,s.key,s.mode,c.suffix).name).join(' · ')}</small></button>)}</div>}</section>
    </aside></div>
+   <SongDirections flow={flow} tonic={pcOf(key)} keyLabel={key} mode={mode} capo={capo} section={sectionName} append={append} active={previewTitle} stop={stop} preview={(title,cards)=>start(false,cards,title)}/>
    <footer className="footer"><span className="brand-mini"><Guitar size={15}/> chordcraft</span><span>Made for the moment an idea starts to take shape.</span><button onClick={()=>notify('Open-source starter app. See README for setup and roadmap.')}><Info size={13}/> About</button></footer>
   </main><Sheet title={projectName} meta={meta} cards={printed}/>{toast&&<div className="toast"><i className="toast-dot"/> {toast}</div>}
  </div>
