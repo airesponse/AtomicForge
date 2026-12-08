@@ -13,8 +13,10 @@ function readSetting(key,fallback){try{return JSON.parse(localStorage.getItem(ke
 function saveSetting(key,value){try{localStorage.setItem(key,JSON.stringify(value))}catch{}}
 const wave=el('wave'),picker=el('waveColour'),waveCtx=wave.getContext('2d'),waveKey=document.title+'.wave',motion=matchMedia('(prefers-reduced-motion: reduce)');
 picker.value=readSetting(waveKey,'#82e1c1');
-function waveFrame(t){const w=wave.width,h=wave.height;waveCtx.clearRect(0,0,w,h);waveCtx.beginPath();for(let x=0;x<=w;x+=2){const y=h/2+Math.sin(x*.012+t*.003)*4;if(x)waveCtx.lineTo(x,y);else waveCtx.moveTo(x,y)}waveCtx.strokeStyle=picker.value;waveCtx.lineWidth=2;waveCtx.stroke()}
+function waveFrame(t){const w=wave.width,h=wave.height,amplitude=4+(Math.max(4,h*.44)-4)*(picker.waveDepth||0);waveCtx.clearRect(0,0,w,h);waveCtx.beginPath();for(let x=0;x<=w;x+=2){const y=h/2+Math.sin(x*.012+t*.003)*amplitude;if(x)waveCtx.lineTo(x,y);else waveCtx.moveTo(x,y)}waveCtx.strokeStyle=picker.value;waveCtx.lineWidth=2;waveCtx.stroke()}
 let frame;
 function animate(t){waveFrame(t);if(!motion.matches)frame=requestAnimationFrame(animate)}
 function resize(){cancelAnimationFrame(frame);wave.width=wave.clientWidth;wave.height=wave.clientHeight;animate(0)}
 picker.oninput=()=>{saveSetting(waveKey,picker.value);waveFrame(0)};motion.addEventListener('change',resize);window.addEventListener('resize',resize);resize();
+
+picker.addEventListener('waveposition',()=>waveFrame(motion.matches?0:performance.now()));

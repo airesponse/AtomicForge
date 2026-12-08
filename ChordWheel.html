@@ -42,7 +42,7 @@
 </style>
   <link rel="icon" type="image/png" sizes="32x32" href="atomic-forge-favicon.png">
   <link rel="apple-touch-icon" sizes="180x180" href="atomic-forge-apple-touch-icon.png">
-</head>
+<script defer src="practice/wave-position.js"></script></head>
 <body>
 <div class="shell">
   <section class="hero"><div><div class="hero-title"><a class="home-logo-link" href="index.html" aria-label="Return to Atomic Forge"><img class="home-logo" src="atomic-forge-logo.png" alt="Atomic Forge"></a><h1>The Atomic StormWorks Chord Wheel</h1></div><p>Turn the wheel to line up a key with its diatonic chords. Major and relative minor keys stay paired while the chord layer shows each scale degree and its harmonic role.</p></div><div class="hero-note"><strong>Diatonic chord map</strong><br>The green I slice connects the rings. I, IV and V sit inside; ii, iii and vi are highlighted on the minor-key ring, with vii° beside V.</div></section>
@@ -99,7 +99,8 @@
         try { localStorage.setItem(storageKey, picker.value); } catch {}
       });
       picker.addEventListener('input', () => draw(reducedMotion.matches ? 0 : performance.now()));
-      let width=0,height=0,frame=0;function draw(time){if(!width||!height)return;ctx.clearRect(0,0,width,height);ctx.beginPath();ctx.lineWidth=2;ctx.strokeStyle = picker.value;const centerY=height/2,phase=time*.003;for(let x=0;x<width;x++){const y=centerY+Math.sin(x*.01+phase)*3;if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.stroke()}function animate(time){draw(time);frame=requestAnimationFrame(animate)}function resize(){const rect=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1;width=rect.width;height=rect.height;canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw(reducedMotion.matches?0:performance.now())}function motionChange(){cancelAnimationFrame(frame);frame=0;draw(reducedMotion.matches?0:performance.now());if(!reducedMotion.matches)frame=requestAnimationFrame(animate)}window.addEventListener('resize',resize);if(reducedMotion.addEventListener)reducedMotion.addEventListener('change',motionChange);else reducedMotion.addListener(motionChange);resize();if(!reducedMotion.matches)frame=requestAnimationFrame(animate)})();
+      picker.addEventListener('waveposition', () => draw(reducedMotion.matches ? 0 : performance.now()));
+      let width=0,height=0,frame=0;function draw(time){if(!width||!height)return;ctx.clearRect(0,0,width,height);ctx.beginPath();ctx.lineWidth=2;ctx.strokeStyle = picker.value;const centerY=height/2,phase=time*.003,amplitude=3+(Math.max(3,height*.44)-3)*(picker.waveDepth||0);for(let x=0;x<width;x++){const y=centerY+Math.sin(x*.01+phase)*amplitude;if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.stroke()}function animate(time){draw(time);frame=requestAnimationFrame(animate)}function resize(){const rect=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1;width=rect.width;height=rect.height;canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw(reducedMotion.matches?0:performance.now())}function motionChange(){cancelAnimationFrame(frame);frame=0;draw(reducedMotion.matches?0:performance.now());if(!reducedMotion.matches)frame=requestAnimationFrame(animate)}window.addEventListener('resize',resize);if(reducedMotion.addEventListener)reducedMotion.addEventListener('change',motionChange);else reducedMotion.addListener(motionChange);resize();if(!reducedMotion.matches)frame=requestAnimationFrame(animate)})();
 </script>
 <script>
 (()=>{'use strict';

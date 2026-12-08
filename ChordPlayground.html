@@ -1029,7 +1029,7 @@
     .atomic-forge-mark { display: block; flex: none; object-fit: contain; border-radius: 22%; }
   </style>
 <link rel="stylesheet" href="practice/labs.css"><script src="practice/harmony.js"></script>
-</head>
+<script defer src="practice/wave-position.js"></script></head>
 <body>
 
   <!-- Header -->
@@ -1650,10 +1650,11 @@
       ctx.strokeStyle = picker.value;
 
       const time = Date.now() * 0.003;
+      const baseAmplitude = wavePulse > .001 ? 10 + wavePulse * 15 : 3;
+      const amplitude = baseAmplitude + (Math.max(baseAmplitude, height * .46) - baseAmplitude) * (picker.waveDepth || 0);
+      const frequency = wavePulse > .001 ? .02 : .01;
       for (let x = 0; x < width; x++) {
-        const freq = 0.02;
-        const amp = (wavePulse > 0) ? Math.sin(x * freq + time) * (10 + wavePulse * 15) : Math.sin(x * 0.01 + time) * 3;
-        const y = centerY + amp;
+        const y = centerY + Math.sin(x * frequency + time) * amplitude;
         if (x === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }

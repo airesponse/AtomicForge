@@ -222,7 +222,7 @@ select.choice,#bsSavedProgressions { cursor:pointer; }
 </style>
 <script src="practice/harmony.js"></script>
 <script src="practice/song-form.js"></script>
-<style>.form-field{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}.form-field input{font:inherit;font-size:15px;border:1px solid var(--border);border-radius:6px;background:#101b2b;color:white;padding:8px;min-width:0;width:100%}.form-section{background:#111e30;border:1px solid var(--border);border-radius:10px;padding:12px;margin:9px 0;display:grid;gap:8px}.form-section .form-field:first-child{flex:1}.form-field input[type=number]{width:64px}.form-section .btn{padding:5px 9px}.form-section input[name=chart]{font-family:monospace}#formEditor>.row{margin-top:12px}#songPosition{color:var(--cyan)}</style></head>
+<style>.form-field{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}.form-field input{font:inherit;font-size:15px;border:1px solid var(--border);border-radius:6px;background:#101b2b;color:white;padding:8px;min-width:0;width:100%}.form-section{background:#111e30;border:1px solid var(--border);border-radius:10px;padding:12px;margin:9px 0;display:grid;gap:8px}.form-section .form-field:first-child{flex:1}.form-field input[type=number]{width:64px}.form-section .btn{padding:5px 9px}.form-section input[name=chart]{font-family:monospace}#formEditor>.row{margin-top:12px}#songPosition{color:var(--cyan)}</style><script defer src="practice/wave-position.js"></script></head>
 
 <body>
 <header>
@@ -1529,8 +1529,9 @@ $('bsDownload').onclick=()=>{if(!state.buffer)return;try{status('Preparing uncom
     if (!ctx || !width || !height) return;
     ctx.clearRect(0, 0, width, height);
     ctx.beginPath();
+    const amplitude = 3 + (Math.max(3, height * .44) - 3) * (swatch.waveDepth || 0);
     for (let x = 0; x <= width; x += 2) {
-      const y = height / 2 + Math.sin(x * .018 + time * .003) * 3;
+      const y = height / 2 + Math.sin(x * .018 + time * .003) * amplitude;
       if (x === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
@@ -1547,6 +1548,7 @@ $('bsDownload').onclick=()=>{if(!state.buffer)return;try{status('Preparing uncom
   }
 
   swatch.addEventListener('input', () => draw(motion.matches ? 0 : performance.now()));
+      swatch.addEventListener('waveposition', () => draw(motion.matches ? 0 : performance.now()));
   swatch.addEventListener('change', () => {
     try { localStorage.setItem(storageKey, swatch.value); } catch {}
   });
