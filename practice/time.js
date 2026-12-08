@@ -1,15 +1,23 @@
 'use strict';
-const audio=el('audio'), speed=el('speed');
-for(let pct=25;pct<=150;pct+=5)speed.add(new Option(pct+'%',pct));
-speed.value='100';audio.preservesPitch=true;audio.webkitPreservesPitch=true;
-let source=null,url='',phase='stopped',timer,serial=0,loadId=0,midi,learning=false;
+const speed=el('speed');
+const nativeRates=Array.from({length:26},(_,i)=>25+i*5);
+function showRates(values){
+  speed.replaceChildren(...values.map(pct=>new Option(pct+'%',pct)));
+  speed.value='100';
+}
+showRates(nativeRates);
+let audio=document.createElement('audio'),source=null,url='',phase='stopped',timer,serial=0,loadId=0,midi,learning=false;
+let initialized=false;
 const phaseText=t=>el('status').textContent=t;
 const stamps=t=>Math.floor(t/60)+':'+(t%60).toFixed(2).padStart(5,'0');
-function ready(){return Number.isFinite(audio.duration)&&audio.duration>.12}
+function ready(){return initialized&&Number.isFinite(audio.duration)&&audio.duration>.12}
 function limits(){return [Number(el('a').value),Number(el('b').value)]}
 function stop(){serial++;clearTimeout(timer);audio.pause();phase='stopped';el('play').textContent='Play'}
 function setRate(pct){
-  pct=Math.min(150,Math.round(pct));
+  if(audio.rates?.length){
+    const rates=audio.rates.map(rate=>Math.round(rate*100));
+    pct=rates.find(rate=>rate>=pct)??rates[rates.length-1]??100;
+  }else pct=Math.min(150,Math.round(pct));
   if(![...speed.options].some(o=>Number(o.value)===pct))speed.add(new Option(pct+'%',pct));
   speed.value=String(pct);audio.playbackRate=pct/100;
 }
@@ -54,8 +62,8 @@ for(const id of ['a','b']){
 function positions(){
   const t=audio.currentTime||0;el('position').textContent=stamps(t);el('seek').value=t;
 }
-audio.ontimeupdate=positions;
-el('seek').oninput=()=>{if(ready()){stop();audio.currentTime=Number(el('seek').value);positions();phaseText('Position the playhead, then set A or B.')}};
+
+el('seek').oninput=()=>{if(ready()){stop();const time=Number(el('seek').value);audio.currentTime=time;el('position').textContent=stamps(time);phaseText('Position the playhead, then set A or B.')}};
 function setBounds(a,b){
   if(!ready())return;
   a=Math.min(audio.duration-.1,Math.max(0,a));b=Math.min(audio.duration,Math.max(a+.1,b));
@@ -72,20 +80,20 @@ async function listen(id,seek){
   catch{if(id===serial){stop();phaseText('Playback could not start. Press Play or choose another recording.')}}
 }
 function watch(id){
-  clearTimeout(timer);
   if(id!==serial||phase!=='listen')return;
+  clearTimeout(timer);
   const [a,b]=limits();positions();
-  if(audio.ended||audio.currentTime>=b-.012){
-    audio.pause();phase='boundary';
+  if(!audio.seeking&&(audio.ended||audio.currentTime>=b-.012)){
+    phase='boundary';
     const delay=el('mode').value==='reply'?(b-a)*1000/audio.playbackRate*Number(el('reply').value):0;
-    if(delay){phase='reply';phaseText('My turn')}
+    if(delay){phase='reply';audio.pause();phaseText('My turn')}
     timer=setTimeout(()=>{if(id!==serial)return;setRate(Number(speed.value)+Number(el('step').value));listen(id,true)},delay);return;
   }
   timer=setTimeout(()=>watch(id),20);
 }
-audio.onended=()=>watch(serial);
+
 function start(rewind){
-  if(!ready()){phaseText('Choose a recording first.');return}
+  if(!ready()){phaseText('Load a file or video first.');return}
   stop();const id=serial,[a,b]=limits(),beats=number('count',0,8),interval=60000/number('bpm',30,300);
   el('play').textContent='Pause';const fromA=rewind||audio.currentTime<a||audio.currentTime>=b-.02;
   if(!beats){listen(id,fromA);return}
@@ -93,26 +101,90 @@ function start(rewind){
   function count(n){if(id!==serial)return;if(n===0){listen(id,fromA);return}phaseText('Count in · '+n);tone(ctx,ctx.currentTime+.005,900,.045,.22);timer=setTimeout(()=>count(n-1),interval)}
   count(beats);
 }
-el('play').onclick=()=>{if(phase==='stopped')start(false);else{stop();phaseText('Paused')}};
+el('play').onclick=()=>{if(phase==='stopped'){
+            if(audio.currentTime<limits()[0]||audio.currentTime>=limits()[1])audio.currentTime=limits()[0];
+            phase='listen';el('play').textContent='Pause';phaseText('Listen');watch(serial);
+          }else{stop();phaseText('Paused')}};
 el('restart').onclick=()=>start(true);
-function load(file,settings={}){
-  stop();marks.a=marks.b=false;drawMarkers();
+function load(input,settings={}){
+  const online=typeof input==='string'?videoLink(input):null;
+  stop();
+  const token=++loadId;
+  initialized=false;
+  if(audio.dispose)audio.dispose();
+  else {audio.onloadedmetadata=audio.onerror=audio.ontimeupdate=audio.onended=null;audio.removeAttribute('src');audio.load();}
+  el('screen').replaceChildren();
+  if(url)URL.revokeObjectURL(url);
+  url='';
+  source=online?.url??input;
+  marks.a=marks.b=false;drawMarkers();
   el('zoom').disabled=true;el('zoom').value=1;track.style.width='';el('zoomValue').textContent='1×';view.scrollLeft=0;
-  loadId++;source=file;if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(file);
-  el('track').textContent=file.name||settings.filename||'Recording';el('seek').disabled=true;
-  el('clearLoop').disabled=true;
-  audio.onloadedmetadata=()=>{
-    if(!ready()){phaseText('This recording has no usable duration.');return}
-    el('clearLoop').disabled=false;el('seek').max=audio.duration;el('seek').disabled=false;
+  for(const key of ['seek','clearLoop','speed','play','restart','setA','setB','a','b'])el(key).disabled=true;
+  for(const key of ['seek','a','b'])el(key).value=0;
+  el('position').textContent=stamps(0);
+  el('track').textContent=settings.filename||input.name||(online?.id?'YouTube video':online.url);
+  el('link').value=online?.url??'';
+  if(online)el('file').value='';
+  phaseText('Loading…');
+  function failure(message){
+    if(token!==loadId)return;
+    stop();initialized=false;
+    for(const key of ['seek','clearLoop','speed','zoom','play','restart','setA','setB','a','b'])el(key).disabled=true;
+    phaseText(message);
+  }
+  function metadata(){
+    if(token!==loadId||initialized)return;
+    if(!Number.isFinite(audio.duration)||audio.duration<=.12){failure('This source needs a fixed duration for looping.');return}
+    initialized=true;
+    for(const key of ['seek','clearLoop','zoom','play','restart','setA','setB','a','b'])el(key).disabled=false;
+    el('seek').max=audio.duration;
     marks.a=settings.marks?.a??('a' in settings);marks.b=settings.marks?.b??('b' in settings);
-    el('zoom').disabled=false;
     setBounds(settings.a??0,settings.b??audio.duration);
     for(const k of ['notes','name','mode','reply','step','count','bpm'])if(k in settings)el(k).value=settings[k];
-    setRate(settings.speed??100);audio.currentTime=limits()[0];positions();phaseText('Ready · '+stamps(limits()[0])+' to '+stamps(limits()[1]));
-  };
-  audio.onerror=()=>{stop();phaseText('This browser could not decode the file. Try WAV or MP3.')};
-  audio.src=url;
+    const rates=audio.rates;
+    showRates(rates?.length?rates.map(r=>Math.round(r*100)):rates?[100]:nativeRates);
+    speed.disabled=!!rates&&rates.length<2;
+    setRate(Number(settings.speed??100));
+    if(limits()[0]>0)audio.currentTime=limits()[0];
+    positions();phaseText('Ready · '+stamps(limits()[0])+' to '+stamps(limits()[1]));
+  }
+  if(online?.id){
+    audio=youtubeMedia(online.id,{
+      ready:metadata,status:phaseText,error:failure,
+      rate:r=>{speed.value=String(Math.round(r*100))},
+      blocked:()=>{stop();phaseText('Tap Play inside the YouTube video to begin.')},
+      state:state=>{
+        if(token!==loadId)return;
+        if(state===1){
+          metadata();
+          if(!ready())return;
+          if(phase==='stopped'){
+            if(audio.currentTime<limits()[0]||audio.currentTime>=limits()[1])audio.currentTime=limits()[0];
+            phase='listen';el('play').textContent='Pause';phaseText('Listen');watch(serial);
+          }
+        }else if(state===2&&phase==='listen'&&!audio.seeking){
+          stop();positions();phaseText('Paused');
+        }else if(state===0)watch(serial);
+      }
+    });
+  }else{
+    const isVideo=online||input.type?.startsWith('video/')||/\.(mp4|mov|webm|m4v|ogv)$/i.test(input.name);
+    audio=document.createElement(isVideo?'video':'audio');
+    audio.preload='auto';audio.playsInline=true;audio.preservesPitch=true;audio.webkitPreservesPitch=true;
+    if(isVideo)el('screen').append(audio);
+    audio.onloadedmetadata=metadata;audio.ontimeupdate=positions;audio.onended=()=>watch(serial);
+    audio.onerror=()=>failure(online?'Could not play this link. Use a direct media file URL or a YouTube video link.':'Could not play this file. Try MP4, WAV or MP3.');
+    audio.src=online?.url??(url=URL.createObjectURL(input));
+  }
 }
+el('sources').onsubmit=e=>{
+  e.preventDefault();
+  try{
+    const link=videoLink(el('link').value.trim());
+    load(link.url,{name:link.id?'YouTube '+link.id:new URL(link.url).pathname.split('/').pop()||'Online video',notes:''});
+    el('library').value='';
+  }catch(error){phaseText(error.message)}
+};
 el('file').onchange=e=>{const f=e.target.files[0];if(f){el('library').value='';load(f,{name:f.name.replace(/\.[^.]+$/,''),notes:''})}};
 const db=new Promise((resolve,reject)=>{const req=indexedDB.open('AtomicForge.TimeMachine',1);req.onupgradeneeded=()=>req.result.createObjectStore('phrases',{keyPath:'id'});req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
 async function store(method,arg){const d=await db;return new Promise((resolve,reject)=>{const tx=d.transaction('phrases',method==='put'?'readwrite':'readonly');const req=tx.objectStore('phrases')[method](...(arg===undefined?[]:[arg]));tx.oncomplete=()=>resolve(req.result);tx.onabort=tx.onerror=()=>reject(tx.error)})}
@@ -122,11 +194,11 @@ el('save').onclick=async()=>{
   if(!ready()||!source)return phaseText('Choose a recording first.');
   const name=el('name').value.trim();if(!name)return phaseText('Name the phrase first.');
   if([...el('library').options].some(o=>o.value===name)&&el('library').value!==name&&!confirm('Replace the saved phrase with this name?'))return;
-  const [a,b]=limits(),item={id:name,name,a,b,marks:{...marks},file:source,filename:el('track').textContent};
+  const [a,b]=limits(),item={id:name,name,a,b,marks:{...marks},...(typeof source==='string'?{url:source}:{file:source}),filename:el('track').textContent};
   for(const k of ['mode','reply','count','bpm','step','speed','notes'])item[k]=el(k).value;
-  try{await store('put',item);await refresh(name);phaseText('Phrase and recording saved.')}catch{phaseText('Could not save the recording. Check browser storage space.')}
+  try{await store('put',item);await refresh(name);phaseText(item.url?'Phrase and video link saved.':'Phrase and recording saved.')}catch{phaseText('Could not save the recording. Check browser storage space.')}
 };
-el('library').onchange=async e=>{const id=e.target.value;if(!id)return;const token=++loadId;try{const v=await store('get',id);if(v&&token===loadId)load(v.file,v)}catch{phaseText('Could not open this phrase.')}};
+el('library').onchange=async e=>{const id=e.target.value;if(!id)return;const token=++loadId;try{const v=await store('get',id);if(v&&token===loadId)load(v.url??v.file,v)}catch{phaseText('Could not open this phrase.')}};
 const bindings=readSetting('timeMachine.midi',{});
 function midiMessage(e){const [status,n,v]=e.data,type=status>>4;if(!(type===12||((type===9||type===11)&&v>0)))return;
   const key=status+'-'+n;if(learning){bindings[key]=el('action').value;saveSetting('timeMachine.midi',bindings);learning=false;el('midiStatus').textContent='Assigned '+bindings[key];return}
