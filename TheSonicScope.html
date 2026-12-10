@@ -300,7 +300,7 @@
 </nav>
 <section class="panel" id="ssMatchPanel" hidden>
 <div class="section-title">Similar Songs — Riff Finder</div>
-<p>Compare a riff or recording with real song previews and your own reference recordings. Audio analysis runs on your device.</p>
+<p>Compare a riff or recording with musical reference profiles and your own reference recordings. Optional online audio comparison depends on preview access. Audio analysis runs on your device.</p>
 <label for="ssFile" class="btn">Choose music file</label>
 <input id="ssFile" type="file" accept="audio/*,.m4a,.mp3,.wav,.aac">
 <p id="ssName" aria-live="polite">No file selected</p>
@@ -320,12 +320,12 @@
 <span id="ssRefCount">0 local songs</span>
 <button class="btn btn-secondary" id="ssClear">Clear references</button>
 </div>
-<div class="controls-row"><button class="btn" id="ssRun" disabled>Find similar songs</button><button class="btn btn-secondary" id="ssCancel" disabled>Cancel</button></div>
+<div class="controls-row"><button class="btn" id="ssRun" disabled>Find similar songs · v2</button><button class="btn btn-secondary" id="ssCancel" disabled>Cancel</button></div>
 <p id="ssStatus" role="status" aria-live="polite"></p>
 <div id="ssFeatures" class="metrics-grid"></div>
-<div id="ssResults"></div>
-<p style="color:var(--muted);font-size:.85rem">Matches are ranked by musical features, not proof of copying or exact riff identity. Online search samples Apple Music/iTunes previews (Canada); preview availability and browser access vary. Your uploaded audio is not sent to the catalogue. A local reference collection works without online search.</p>
-<label><input type="checkbox" id="ssOnline" checked> Search online previews</label>
+<div id="ssResults"></div><div id="ssReferenceResults"></div>
+<p style="color:var(--muted);font-size:.85rem">Matches are ranked by musical features, not proof of copying or exact riff identity. Reference suggestions are approximate and separate from audio matches. Online preview availability and browser access vary. Your uploaded audio is not sent to the catalogue. A local reference collection works without online search.</p>
+<label><input type="checkbox" id="ssOnline"> Attempt online preview comparisons (experimental)</label>
 </section>
 
     <!-- Audio Import Panel -->
@@ -693,6 +693,68 @@ function compare(a,b){
  const terms=[[harmonic,.30],[tone,.20],[movement,.20],[Math.min(1,motif/8),.20]];if(tempo!==null)terms.push([tempo,.10]);
  return {score:Math.round(100*terms.reduce((s,[v,w])=>s+v*w,0)/terms.reduce((s,[v,w])=>s+w,0)),harmonic, tone, movement,motif,tempo};
 }
+
+/* Hand-authored reference descriptors: approximate recurring chord/root patterns,
+   not audio fingerprints or transcriptions of the entire recording. */
+const referenceSongs=[
+['Back in Black','AC/DC','Rock',94,'E D A','major'],['Highway to Hell','AC/DC','Rock',116,'A D G','major'],['You Shook Me All Night Long','AC/DC','Rock',127,'G C D','major'],
+['Smoke on the Water','Deep Purple','Rock',112,'G Bb C Db','minor'],['Sunshine of Your Love','Cream','Blues rock',115,'D F G Ab','minor'],
+['Whole Lotta Love','Led Zeppelin','Rock',89,'E D','minor'],['Rock and Roll','Led Zeppelin','Rock',170,'A D E','blues'],
+['Paranoid','Black Sabbath','Metal',163,'E D G','minor'],['Iron Man','Black Sabbath','Metal',75,'B D E G F#','minor'],
+['Enter Sandman','Metallica','Metal',123,'E G Bb A','minor'],['Seven Nation Army','The White Stripes','Indie rock',124,'E G D C B','minor'],
+['Come As You Are','Nirvana','Rock',120,'F# G# A E','minor'],['Smells Like Teen Spirit','Nirvana','Rock',117,'F Bb Ab Db','minor'],
+['All Along the Watchtower','Jimi Hendrix','Rock',113,'C# B A B','minor'],['Hey Joe','Jimi Hendrix','Blues rock',85,'C G D A E','major'],
+['Purple Haze','Jimi Hendrix','Rock',108,'E G A','blues'],['Little Wing','Jimi Hendrix','Blues rock',70,'E G A E B A G F C D','minor'],
+['Pride and Joy','Stevie Ray Vaughan','Blues',127,'E A B','blues'],['Texas Flood','Stevie Ray Vaughan','Blues',64,'G C D','blues'],
+['The Thrill Is Gone','B.B. King','Blues',90,'B E G F#','minor'],['Crossroads','Cream','Blues rock',130,'A D E','blues'],
+['La Grange','ZZ Top','Blues rock',164,'A C D','blues'],['Tush','ZZ Top','Blues rock',144,'G C D','blues'],
+['Sweet Home Alabama','Lynyrd Skynyrd','Rock',98,'D C G','major'],['Free Fallin','Tom Petty','Rock',84,'F Bb C','major'],
+['Knockin on Heaven’s Door','Bob Dylan','Folk rock',70,'G D A G D C','major'],['Wish You Were Here','Pink Floyd','Rock',60,'G C D A E','major'],
+['Comfortably Numb','Pink Floyd','Rock',63,'B A G E','minor'],['Another Brick in the Wall Part 2','Pink Floyd','Rock',104,'D G F C','minor'],
+['Sultans of Swing','Dire Straits','Rock',149,'D C Bb A','minor'],['Money for Nothing','Dire Straits','Rock',134,'G Bb C F','minor'],
+['Brown Sugar','The Rolling Stones','Rock',129,'C F Bb Eb','major'],['Satisfaction','The Rolling Stones','Rock',136,'E B A','blues'],
+['Day Tripper','The Beatles','Rock',138,'E G G# B D','blues'],['Come Together','The Beatles','Rock',83,'D A B G','blues'],
+['Let It Be','The Beatles','Pop',72,'C G A F','major'],['With or Without You','U2','Rock',110,'D A B G','major'],
+['Zombie','The Cranberries','Rock',84,'E C G D','minor'],['Wonderwall','Oasis','Indie rock',87,'F# A E B','minor'],
+['Creep','Radiohead','Indie rock',92,'G B C C','major'],['Under the Bridge','Red Hot Chili Peppers','Rock',84,'E B C# A','major'],
+['Californication','Red Hot Chili Peppers','Rock',96,'A F','minor'],['Slow Dancing in a Burning Room','John Mayer','Blues rock',67,'C# A E','minor'],
+['Gravity','John Mayer','Blues',63,'G C','major'],['Belief','John Mayer','Blues rock',104,'D F G','minor'],
+['Ain’t No Sunshine','Bill Withers','Soul',80,'A E G D','minor'],['Use Me','Bill Withers','Funk',80,'E A','minor'],
+['Superstition','Stevie Wonder','Funk',100,'Eb Ab Bb','blues'],['Chameleon','Herbie Hancock','Jazz funk',100,'Bb Eb','minor'],
+['So What','Miles Davis','Jazz',136,'D Eb','minor'],['Blue Bossa','Kenny Dorham','Jazz',120,'C F D G Eb Ab Db','minor'],
+['Autumn Leaves','Joseph Kosma','Jazz',120,'C F Bb Eb A D G','minor'],['Take Five','Dave Brubeck Quartet','Jazz',174,'Eb Bb','minor'],
+['Stand by Me','Ben E. King','Soul',118,'A F# D E','major'],['No Woman No Cry','Bob Marley','Reggae',78,'C G A F','major'],
+['Jolene','Dolly Parton','Country',110,'C# E B','minor'],['Ring of Fire','Johnny Cash','Country',105,'G C D','major'],
+['Hotel California','Eagles','Rock',75,'B F# A E G D E F#','minor'],['House of the Rising Sun','The Animals','Rock',78,'A C D F A C E','minor'],
+['Sweet Child O Mine','Guns N Roses','Rock',125,'Db B Gb','major'],['Livin on a Prayer','Bon Jovi','Rock',123,'E C D','minor'],
+['Nothing Else Matters','Metallica','Metal',69,'E D C G B','minor'],['Crazy Train','Ozzy Osbourne','Metal',138,'F# A E D','minor'],
+['Basket Case','Green Day','Rock',176,'Eb Bb C G Ab Eb Bb','major'],['Boulevard of Broken Dreams','Green Day','Rock',83,'F Ab Eb Bb','minor']
+];
+const pitchNames=['C','C#','D','Eb','E','F','F#','G','Ab','A','Bb','B'];
+function refPitch(n){return ({Db:1,'D#':3,Gb:6,'G#':8,'A#':10})[n]??pitchNames.indexOf(n);}
+function referenceRank(a){
+ return referenceSongs.map(([title,artist,genre,bpm,roots,mode])=>{
+ const seq=roots.split(' ').map(refPitch), profile=Array(12).fill(0), moves=Array(12).fill(0);
+ for(const root of seq){profile[root]+=1;profile[(root+7)%12]+=.35;profile[(root+(mode==='minor'?3:4))%12]+=.20;}
+ for(let i=1;i<seq.length;i++)moves[(seq[i]-seq[i-1]+12)%12]++;
+ let harmonic=0,shift=0;const p=norm(profile);
+ for(let k=0;k<12;k++){const v=dot(a.chroma,p.map((_,i)=>p[(i+k)%12]));if(v>harmonic){harmonic=v;shift=k;}}
+ const movement=dot(a.interval,norm(moves));
+ const tempo=a.bpm?Math.max(...[.5,1,2].map(r=>Math.exp(-3*Math.abs(Math.log(a.bpm/(bpm*r)))))):null;
+ const rank=(harmonic*.65+movement*.20+(tempo===null?0:tempo*.15))/(tempo===null?.85:1);
+ return {title,artist,genre,bpm,roots,mode,harmonic,movement,tempo,rank,shift};
+ }).sort((x,y)=>y.rank-x.rank);
+}
+function showReferences(a){
+ const box=$('ssReferenceResults');box.replaceChildren();
+ const heading=node('h3','Musical reference suggestions');box.append(heading,node('p','Ranked against '+referenceSongs.length+' hand-authored song profiles. These are approximate harmonic and tempo leads, not comparisons with the original recordings.'));
+ for(const r of referenceRank(a).slice(0,15)){
+ const card=node('div');card.className='suggestion-item';const name=node('div',r.title+' — '+r.artist);name.className='suggestion-title';
+ card.append(name,node('p',r.genre+' · Approx. '+r.bpm+' BPM · Reference roots: '+r.roots+' · '+(r.shift?'Transposed harmonic comparison':'Same-key harmonic comparison')));
+ const link=node('a','Listen / search on YouTube');link.href='https://www.youtube.com/results?search_query='+encodeURIComponent(r.artist+' '+r.title);link.target='_blank';link.rel='noopener noreferrer';link.style.color='var(--accent)';card.append(link);box.append(card);
+ }
+}
+
 function catalogue(query){
  return new Promise((resolve,reject)=>{const name='ssCatalog'+Date.now()+Math.floor(Math.random()*10000),s=document.createElement('script');let timer;const end=(err,data)=>{clearTimeout(timer);s.remove();delete window[name];err?reject(err):resolve(data);};window[name]=d=>end(null,d.results||[]);s.onerror=()=>end(Error('Catalogue unavailable'));timer=setTimeout(()=>end(Error('Catalogue timed out')),12000);s.src='https://itunes.apple.com/search?country=CA&media=music&entity=song&limit=35&term='+encodeURIComponent(query)+'&callback='+name;document.head.append(s);});
 }
@@ -700,14 +762,15 @@ function node(tag,text){const n=document.createElement(tag);if(text!==undefined)
 function show(results){const box=$('ssResults');box.replaceChildren();for(const r of results.sort((a,b)=>b.score-a.score).slice(0,20)){const card=node('div');card.className='suggestion-item';const title=node('div',r.title+' — '+r.score+'/100');title.className='suggestion-title';card.append(title,node('p',r.source+' · Harmonic profile '+Math.round(r.harmonic*100)+'% · Tone '+Math.round(r.tone*100)+'% · Longest pitch-movement pattern '+r.motif+' intervals'+(r.tempo===null?'':' · Tempo similarity '+Math.round(r.tempo*100)+'%')));if(r.preview){const audio=node('audio');audio.controls=true;audio.preload='none';audio.src=r.preview;audio.style.width='100%';card.append(audio);}if(r.link){const link=node('a','Open in Apple Music');link.href=r.link;link.target='_blank';link.rel='noopener noreferrer';link.style.color='var(--accent)';card.append(link);}box.append(card);}}
 $('ssRun').onclick=async()=>{
  if(!file)return;const token=++job,source=file,local=refs.slice(),online=$('ssOnline').checked,query=$('ssQuery').value.trim()||$('ssStyle').value;
- $('ssRun').disabled=true;$('ssCancel').disabled=false;$('ssResults').replaceChildren();$('ssFeatures').replaceChildren();status('Analyzing your recording…');
- let results=[],failed=0,total=0;
+ $('ssRun').disabled=true;$('ssCancel').disabled=false;$('ssResults').replaceChildren();$('ssReferenceResults').replaceChildren();$('ssFeatures').replaceChildren();status('Analyzing your recording…');
+ let results=[],failed=0,total=0; const errors={};
  try{const buf=await decode(await source.arrayBuffer());const start=Math.max(0,Number($('ssStart').value)||0),length=Number($('ssLength').value);const a=await features(buf,start,length,token);if(token!==job)return;
+ showReferences(a);
  const summary=node('div','Estimated tempo: '+(a.bpm?Math.round(a.bpm)+' BPM':'uncertain')+' · '+a.seq.length+' detected pitch changes');summary.className='metric-card';$('ssFeatures').append(summary);
  let candidates=local.map(f=>({title:f.name,source:'Local reference',file:f}));let catalogError='';
- if(online){status('Searching catalogue…');try{const items=await catalogue(query);const seen=new Set();for(const t of items){if(!t.previewUrl||seen.has(t.trackId))continue;seen.add(t.trackId);candidates.push({title:t.trackName+' — '+t.artistName,source:'Catalogue preview',preview:t.previewUrl,link:t.trackViewUrl});}}catch(e){catalogError=e.message;}}
- for(const c of candidates){if(token!==job)return;total++;status('Comparing '+total+' of '+candidates.length+' · '+results.length+' scored');try{let bytes;if(c.file)bytes=await c.file.arrayBuffer();else{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);try{const response=await fetch(c.preview,{signal:controller.signal});if(!response.ok)throw Error('Preview unavailable');bytes=await response.arrayBuffer();}finally{clearTimeout(timer);}}const b=await decode(bytes);let match=null;const span=Math.min(length,20,b.duration);for(const offset of [...new Set([0,Math.max(0,(b.duration-span)/2),Math.max(0,b.duration-span)])]){const x=compare(a,await features(b,offset,span,token));if(!match||x.score>match.score)match=x;}if(token!==job)return;results.push({...c,...match});show(results);}catch(e){failed++;}}
- if(token===job)status(results.length?'Ranked '+results.length+' recordings. '+failed+' unavailable. '+catalogError:'No recordings could be compared. Try another catalogue search or add local reference songs. '+catalogError+' '+failed+' unavailable.');
+ if(online){status('Searching catalogue…');try{let items=[];try{const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),8000);try{const res=await fetch('https://itunes.apple.com/search?country=CA&media=music&entity=song&limit=35&term='+encodeURIComponent(query),{signal:ctl.signal});if(!res.ok)throw Error('Catalogue HTTP '+res.status);items=(await res.json()).results||[];}finally{clearTimeout(timer);}}catch(e){items=await catalogue(query);}const seen=new Set();for(const t of items){if(!t.previewUrl||seen.has(t.trackId))continue;seen.add(t.trackId);candidates.push({title:t.trackName+' — '+t.artistName,source:'Catalogue preview',preview:t.previewUrl,link:t.trackViewUrl});}}catch(e){catalogError=e.message;}}
+ for(const c of candidates){if(token!==job)return;total++;status('Comparing '+total+' of '+candidates.length+' · '+results.length+' scored');try{let bytes;if(c.file)bytes=await c.file.arrayBuffer();else{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);try{const response=await fetch(c.preview,{signal:controller.signal});if(!response.ok)throw Error('Preview unavailable');bytes=await response.arrayBuffer();}finally{clearTimeout(timer);}}const b=await decode(bytes);let match=null;const span=Math.min(length,20,b.duration);for(const offset of [...new Set([0,Math.max(0,(b.duration-span)/2),Math.max(0,b.duration-span)])]){const x=compare(a,await features(b,offset,span,token));if(!match||x.score>match.score)match=x;}if(token!==job)return;results.push({...c,...match});show(results);}catch(e){failed++;const reason=e.message||e.name||'Unknown';errors[reason]=(errors[reason]||0)+1;}}
+ if(token===job)status('Audio comparisons: '+results.length+' scored / '+candidates.length+' candidates. '+failed+' unavailable. '+catalogError+(failed?' Errors: '+Object.entries(errors).map(([k,v])=>k+' ('+v+')').join('; '):'')+' Musical reference suggestions are shown below independently.');
  }catch(e){if(token===job)status(e.message||'Unable to analyze the recording.');}finally{if(token===job){$('ssRun').disabled=!file;$('ssCancel').disabled=true;}}
 };
 })();
