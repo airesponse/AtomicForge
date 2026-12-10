@@ -320,10 +320,10 @@
 <span id="ssRefCount">0 local songs</span>
 <button class="btn btn-secondary" id="ssClear">Clear references</button>
 </div>
-<div class="controls-row"><button class="btn" id="ssRun" disabled>Find similar songs · v2</button><button class="btn btn-secondary" id="ssCancel" disabled>Cancel</button></div>
+<div class="controls-row"><button class="btn" id="ssRun" disabled>Find similar songs · v3</button><button class="btn btn-secondary" id="ssCancel" disabled>Cancel</button></div>
 <p id="ssStatus" role="status" aria-live="polite"></p>
 <div id="ssFeatures" class="metrics-grid"></div>
-<div id="ssResults"></div><div id="ssReferenceResults"></div>
+<div id="ssMelody"></div><div id="ssResults"></div><div id="ssReferenceResults"></div><div class="controls-row"><button id="ssTest" class="btn btn-secondary">Run built-in audio test</button><button id="ssDiag" class="btn btn-secondary">Copy diagnostic report</button></div><pre id="ssLog" style="white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font-size:.8rem"></pre>
 <p style="color:var(--muted);font-size:.85rem">Matches are ranked by musical features, not proof of copying or exact riff identity. Reference suggestions are approximate and separate from audio matches. Online preview availability and browser access vary. Your uploaded audio is not sent to the catalogue. A local reference collection works without online search.</p>
 <label><input type="checkbox" id="ssOnline"> Attempt online preview comparisons (experimental)</label>
 </section>
@@ -648,17 +648,18 @@ function tab(match){
 }
 $('ssOriginal').onclick=()=>tab(false);$('ssSimilar').onclick=()=>tab(true);tab(false);
 let file=null, refs=[], url='', job=0, ctx;
-const status=s=>$('ssStatus').textContent=s;
+const status=s=>{$('ssStatus').textContent=s;};
+const log=s=>{$('ssLog').textContent+=s+'\n';};
 const yieldUI=()=>new Promise(r=>setTimeout(r,0));
 const context=()=>ctx||(ctx=new (window.AudioContext||window.webkitAudioContext)());
-const decode=async bytes=>context().decodeAudioData(bytes);
+const decode=async bytes=>{const c=context();return await new Promise((resolve,reject)=>{let timer=setTimeout(()=>reject(Error('Audio decoding timed out; try WAV or MP3')),25000);const ok=b=>{clearTimeout(timer);resolve(b);},bad=e=>{clearTimeout(timer);reject(e||Error('Audio decoding failed'));};try{const p=c.decodeAudioData(bytes,ok,bad);if(p&&p.then)p.then(ok,bad);}catch(e){bad(e);}});};
 $('ssFile').onchange=e=>{const f=e.target.files[0];if(!f)return;file=f;if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);$('ssAudio').src=url;$('ssAudio').hidden=false;$('ssName').textContent=f.name;$('ssRun').disabled=false;$('ssStart').value=0;e.target.value='';};
 $('ssRefs').onchange=e=>{refs.push(...e.target.files);$('ssRefCount').textContent=refs.length+' local songs';e.target.value='';};
 $('ssClear').onclick=()=>{refs=[];$('ssRefCount').textContent='0 local songs';};
 $('ssCancel').onclick=()=>{job++;status('Cancelled.');$('ssRun').disabled=!file;$('ssCancel').disabled=true;};
 function fft(re,im){
  const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){[re[i],re[j]]=[re[j],re[i]];}}
- for(let len=2;len<=n;len*=2){const a=-2*Math.PI/len;for(let i=0;i<n;i+=len){for(let k=0;k<len/2;k++){const c=Math.cos(a*k),s=Math.sin(a*k),j=i+k,l=j+len/2,x=re[l]*c-im[l]*s,y=re[l]*s+im[l]*c;re[l]=re[j]-x;im[l]=im[j]-y;re[j]+=x;im[j]+=y;}}}
+ for(let len=2;len<=n;len*=2){const a=-2*Math.PI/len,wr=Math.cos(a),wi=Math.sin(a);for(let i=0;i<n;i+=len){let c=1,s=0;for(let k=0;k<len/2;k++){const j=i+k,l=j+len/2,x=re[l]*c-im[l]*s,y=re[l]*s+im[l]*c;re[l]=re[j]-x;im[l]=im[j]-y;re[j]+=x;im[j]+=y;const nc=c*wr-s*wi;s=c*wi+s*wr;c=nc;}}}
 }
 const norm=a=>{const s=Math.sqrt(a.reduce((v,x)=>v+x*x,0));return a.map(x=>s?x/s:0);};
 const dot=(a,b)=>a.reduce((v,x,i)=>v+x*(b[i]||0),0);
@@ -755,6 +756,38 @@ function showReferences(a){
  }
 }
 
+
+async function melodyTrack(buf,start,length,token){
+ const rate=buf.sampleRate,step=Math.max(1,Math.floor(rate/8000)),sr=rate/step,n=Math.round(sr*.075),hop=Math.round(sr*.035),ch=buf.getChannelData(0);
+ const from=Math.floor(start*rate),end=Math.min(ch.length,Math.floor((start+length)*rate)),lo=Math.floor(sr/1100),hi=Math.min(n>>1,Math.ceil(sr/65));let notes=[],last=null,stable=null,streak=0,frames=0;
+ for(let pos=from;pos+n*step<end;pos+=hop*step){
+ if(token!==job)throw Error('Cancelled');
+ const x=new Float32Array(n);let mean=0;for(let i=0;i<n;i++){let sum=0;for(let j=0;j<step;j++)sum+=ch[pos+i*step+j];x[i]=sum/step;mean+=x[i];}mean/=n;let power=0;for(let i=0;i<n;i++){x[i]-=mean;power+=x[i]*x[i];}
+ let midi=null;if(power/n>1e-6){const corr=new Float32Array(hi+2);let peak=0;
+ for(let lag=lo;lag<=hi;lag++){let ab=0,aa=0,bb=0;for(let i=0;i<n-lag;i++){const a=x[i],b=x[i+lag];ab+=a*b;aa+=a*a;bb+=b*b;}corr[lag]=ab/Math.sqrt(aa*bb||1);peak=Math.max(peak,corr[lag]);}
+ if(peak>.70){for(let lag=lo+1;lag<hi;lag++){if(corr[lag]>=Math.max(.70,peak*.90)&&corr[lag]>=corr[lag-1]&&corr[lag]>=corr[lag+1]){const denom=corr[lag-1]-2*corr[lag]+corr[lag+1],delta=denom ? .5*(corr[lag-1]-corr[lag+1])/denom : 0;midi=Math.round(69+12*Math.log2(sr/(lag+delta)/440));break;}}}}
+ if(midi===stable)streak++;else{stable=midi;streak=1;}if(streak===2&&stable!==last){if(stable!==null)notes.push({midi:stable,time:(pos-from)/rate});last=stable;}
+ if(++frames%20===0)await yieldUI();
+ }
+ return notes;
+}
+function melodyUI(notes){
+ const box=$('ssMelody');box.replaceChildren();box.append(node('h3','Detected melody — search by notes'));
+ if(notes.length<6){box.append(node('p','Not enough stable melody notes. Try a clearly played single-note riff or select another section.'));return;}
+ box.append(node('p',notes.length+' stable note events. Check detected notes before searching. Full chords and dense mixes can confuse pitch tracking.'));
+ box.append(node('p',notes.map(n=>pitchNames[n.midi%12]+(Math.floor(n.midi/12)-1)).join(' ')));
+ const seen=new Set();for(let i=0;i+6<=notes.length&&i<48;i+=6){const phrase=notes.slice(i,i+13),code=phrase.slice(1).map((n,j)=>n.midi>phrase[j].midi?'u':n.midi<phrase[j].midi?'d':'r').join('');if(seen.has(code))continue;seen.add(code);
+ const row=node('div');row.className='suggestion-item';row.append(node('p','Phrase at '+phrase[0].time.toFixed(1)+' s · '+code.toUpperCase()));const link=node('a','Search this melody in Musipedia');link.href='https://www.musipedia.org/'+code;link.target='_blank';link.rel='noopener noreferrer';link.style.color='var(--accent)';row.append(link);box.append(row);}
+ box.append(node('p','Musipedia opens separately and searches its own melody collection; its results are not imported here.'));
+}
+$('ssDiag').onclick=async()=>{const report=$('ssLog').textContent+'\n'+$('ssStatus').textContent;try{await navigator.clipboard.writeText(report);status('Diagnostic report copied.');}catch(e){$('ssLog').textContent=report;status('Select and copy the diagnostic text below.');}};
+$('ssTest').onclick=async()=>{
+ const token=++job;$('ssRun').disabled=true;$('ssCancel').disabled=false;$('ssLog').textContent='Sonic Scope v3 self-test\n';
+ try{const c=context(),sr=c.sampleRate,b=c.createBuffer(1,sr*4,sr),x=b.getChannelData(0),p=[60,62,64,67,65,64,62,60];for(let i=0;i<x.length;i++){const k=Math.min(7,Math.floor(i/(sr*.5))),t=i/sr,f=440*Math.pow(2,(p[k]-69)/12);x[i]=.25*Math.sin(2*Math.PI*f*t);}
+ const notes=await melodyTrack(b,0,4,token),expected=p.join(','),actual=notes.map(n=>n.midi).join(',');log('Expected MIDI: '+expected);log('Detected MIDI: '+actual);const a=await features(b,0,4,token);showReferences(a);melodyUI(notes);log('Reference rows: '+$('ssReferenceResults').querySelectorAll('.suggestion-item').length);status(actual===expected?'Self-test passed: pitch sequence and reference rendering.':'Self-test completed; pitch detection differs from expected.');}
+ catch(e){log(String(e.stack||e));status('Self-test failed: '+e.message);}finally{if(token===job){$('ssRun').disabled=!file;$('ssCancel').disabled=true;}}
+};
+
 function catalogue(query){
  return new Promise((resolve,reject)=>{const name='ssCatalog'+Date.now()+Math.floor(Math.random()*10000),s=document.createElement('script');let timer;const end=(err,data)=>{clearTimeout(timer);s.remove();delete window[name];err?reject(err):resolve(data);};window[name]=d=>end(null,d.results||[]);s.onerror=()=>end(Error('Catalogue unavailable'));timer=setTimeout(()=>end(Error('Catalogue timed out')),12000);s.src='https://itunes.apple.com/search?country=CA&media=music&entity=song&limit=35&term='+encodeURIComponent(query)+'&callback='+name;document.head.append(s);});
 }
@@ -762,16 +795,16 @@ function node(tag,text){const n=document.createElement(tag);if(text!==undefined)
 function show(results){const box=$('ssResults');box.replaceChildren();for(const r of results.sort((a,b)=>b.score-a.score).slice(0,20)){const card=node('div');card.className='suggestion-item';const title=node('div',r.title+' — '+r.score+'/100');title.className='suggestion-title';card.append(title,node('p',r.source+' · Harmonic profile '+Math.round(r.harmonic*100)+'% · Tone '+Math.round(r.tone*100)+'% · Longest pitch-movement pattern '+r.motif+' intervals'+(r.tempo===null?'':' · Tempo similarity '+Math.round(r.tempo*100)+'%')));if(r.preview){const audio=node('audio');audio.controls=true;audio.preload='none';audio.src=r.preview;audio.style.width='100%';card.append(audio);}if(r.link){const link=node('a','Open in Apple Music');link.href=r.link;link.target='_blank';link.rel='noopener noreferrer';link.style.color='var(--accent)';card.append(link);}box.append(card);}}
 $('ssRun').onclick=async()=>{
  if(!file)return;const token=++job,source=file,local=refs.slice(),online=$('ssOnline').checked,query=$('ssQuery').value.trim()||$('ssStyle').value;
- $('ssRun').disabled=true;$('ssCancel').disabled=false;$('ssResults').replaceChildren();$('ssReferenceResults').replaceChildren();$('ssFeatures').replaceChildren();status('Analyzing your recording…');
+ $('ssRun').disabled=true;$('ssCancel').disabled=false;$('ssResults').replaceChildren();$('ssReferenceResults').replaceChildren();$('ssFeatures').replaceChildren();$('ssLog').textContent='Sonic Scope v3\n';$('ssMelody').replaceChildren();log('File: '+source.name+' · '+source.size+' bytes');status('Decoding your recording…');
  let results=[],failed=0,total=0; const errors={};
- try{const buf=await decode(await source.arrayBuffer());const start=Math.max(0,Number($('ssStart').value)||0),length=Number($('ssLength').value);const a=await features(buf,start,length,token);if(token!==job)return;
- showReferences(a);
+ try{const buf=await decode(await source.arrayBuffer());const start=Math.max(0,Number($('ssStart').value)||0),length=Number($('ssLength').value);log('Decoded: '+buf.duration.toFixed(2)+' s · '+buf.sampleRate+' Hz · '+buf.numberOfChannels+' channels');if(start>=buf.duration)throw Error('Start time is outside the recording.');status('Extracting harmonic features…');const a=await features(buf,start,length,token);if(token!==job)return;
+ showReferences(a);log('Rendered '+$('ssReferenceResults').querySelectorAll('.suggestion-item').length+' reference suggestions.');status('Tracking the melody…');try{const notes=await melodyTrack(buf,start,Math.min(length,30),token);if(token!==job)return;melodyUI(notes);log('Stable melody events: '+notes.length);}catch(e){log('Melody extraction: '+e.message);}
  const summary=node('div','Estimated tempo: '+(a.bpm?Math.round(a.bpm)+' BPM':'uncertain')+' · '+a.seq.length+' detected pitch changes');summary.className='metric-card';$('ssFeatures').append(summary);
  let candidates=local.map(f=>({title:f.name,source:'Local reference',file:f}));let catalogError='';
  if(online){status('Searching catalogue…');try{let items=[];try{const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),8000);try{const res=await fetch('https://itunes.apple.com/search?country=CA&media=music&entity=song&limit=35&term='+encodeURIComponent(query),{signal:ctl.signal});if(!res.ok)throw Error('Catalogue HTTP '+res.status);items=(await res.json()).results||[];}finally{clearTimeout(timer);}}catch(e){items=await catalogue(query);}const seen=new Set();for(const t of items){if(!t.previewUrl||seen.has(t.trackId))continue;seen.add(t.trackId);candidates.push({title:t.trackName+' — '+t.artistName,source:'Catalogue preview',preview:t.previewUrl,link:t.trackViewUrl});}}catch(e){catalogError=e.message;}}
  for(const c of candidates){if(token!==job)return;total++;status('Comparing '+total+' of '+candidates.length+' · '+results.length+' scored');try{let bytes;if(c.file)bytes=await c.file.arrayBuffer();else{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);try{const response=await fetch(c.preview,{signal:controller.signal});if(!response.ok)throw Error('Preview unavailable');bytes=await response.arrayBuffer();}finally{clearTimeout(timer);}}const b=await decode(bytes);let match=null;const span=Math.min(length,20,b.duration);for(const offset of [...new Set([0,Math.max(0,(b.duration-span)/2),Math.max(0,b.duration-span)])]){const x=compare(a,await features(b,offset,span,token));if(!match||x.score>match.score)match=x;}if(token!==job)return;results.push({...c,...match});show(results);}catch(e){failed++;const reason=e.message||e.name||'Unknown';errors[reason]=(errors[reason]||0)+1;}}
  if(token===job)status('Audio comparisons: '+results.length+' scored / '+candidates.length+' candidates. '+failed+' unavailable. '+catalogError+(failed?' Errors: '+Object.entries(errors).map(([k,v])=>k+' ('+v+')').join('; '):'')+' Musical reference suggestions are shown below independently.');
- }catch(e){if(token===job)status(e.message||'Unable to analyze the recording.');}finally{if(token===job){$('ssRun').disabled=!file;$('ssCancel').disabled=true;}}
+ }catch(e){if(token===job){log(String(e.stack||e));status(e.message||'Unable to analyze the recording.');}}finally{if(token===job){$('ssRun').disabled=!file;$('ssCancel').disabled=true;}}
 };
 })();
 </script>
