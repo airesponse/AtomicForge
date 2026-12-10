@@ -279,6 +279,19 @@
     .atomic-forge-mark { display: block; flex: none; object-fit: contain; border-radius: 22%; }
     .atomic-forge-home { display: inline-block; flex: none; border-radius: 22%; }
   </style>
+<style>
+.ss-fold { border:1px solid var(--border,#383838); border-radius:12px; margin:12px 0; background:rgba(128,128,128,.055); overflow:hidden; }
+.ss-fold > summary { list-style:none; cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:15px 16px; font-weight:700; line-height:1.4; -webkit-tap-highlight-color:transparent; }
+.ss-fold > summary::-webkit-details-marker { display:none; }
+.ss-fold > summary::after { content:"+"; color:var(--accent,#e8a442); font-size:1.3rem; flex:none; line-height:1; }
+.ss-fold[open] > summary::after { content:"−"; }
+.ss-fold[open] > summary { border-bottom:1px solid var(--border,#383838); }
+.ss-fold > summary:focus-visible { outline:2px solid var(--accent,#e8a442); outline-offset:-3px; }
+.ss-fold-body { padding:12px 16px 16px; min-width:0; overflow-wrap:anywhere; }
+.ss-fold-body > div:empty { display:none; }
+.ss-fold-body > div > h2:first-child, .ss-fold-body > div > h3:first-child { margin-top:0; }
+@media(max-width:600px){.ss-fold > summary{padding:13px 12px}.ss-fold-body{padding:10px 12px 12px}}
+</style>
 </head>
 <body>
 
@@ -320,10 +333,10 @@
 <span id="ssRefCount">0 local songs</span>
 <button class="btn btn-secondary" id="ssClear">Clear references</button>
 </div>
-<div class="controls-row"><button class="btn" id="ssRun" disabled>Analyze & find similar songs · v5.4</button><button class="btn btn-secondary" id="ssCancel" disabled>Cancel</button></div>
+<div class="controls-row"><button class="btn" id="ssRun" disabled>Analyze & find similar songs · v5.5</button><button class="btn btn-secondary" id="ssCancel" disabled>Cancel</button></div>
 <p id="ssStatus" role="status" aria-live="polite"></p><div class="controls-row"><button class="btn" id="ssDownloadPDF" disabled>Download PDF report</button><button class="btn btn-secondary" id="ssPrintReport" disabled>Print / view PDF</button></div><p id="ssPDFStatus" role="status" style="color:var(--muted);font-size:.85rem"></p>
-<div id="ssFeatures" class="metrics-grid"></div><div id="ssMusicReport"></div><section aria-label="Similar songs"><h2 style="margin-bottom:6px">Similar songs</h2><p id="ssMatchSummary" role="status" style="color:var(--muted)">Analyze a recording or enter a chord progression to find similar songs.</p><div id="ssChordResults"></div><div id="ssCorpusResults"></div></section><div id="ssGrooveResults"></div><div id="ssStyleResults"></div><div class="progression-box"><h3>Deeper AI musical analysis (optional)</h3><p>For the full ChatGPT-style analysis, copy the generated prompt, open ChatGPT and attach the original audio. No API key or audio upload from Sonic Scope is required.</p><div class="controls-row"><button class="btn btn-secondary" id="ssCopyReport">Copy analysis prompt</button><a class="btn btn-secondary" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT</a></div><p id="ssReportStatus" role="status"></p><textarea id="ssReportText" hidden style="width:100%;min-height:120px"></textarea></div>
-<div class="progression-box"><h3>Detected chord progression</h3><label>Chord analysis window <select id="ssChordWindow"><option value="1">1 second</option><option value="2">2 seconds</option><option value="4" selected>4 seconds</option></select></label><p>Correct the detected chords if needed, or enter a progression directly (e.g. E B C#m A). This search works even if audio decoding fails.</p><input id="ssChordEdit" style="width:100%;padding:10px;font-size:16px" placeholder="Chord progression"><div class="controls-row"><button class="btn" id="ssChordSearch">Search / refresh similar songs</button></div></div><div id="ssMelody"></div><div id="ssResults"></div><div id="ssReferenceResults"></div><div class="controls-row"><button id="ssTest" class="btn btn-secondary">Run built-in audio test</button><button id="ssDiag" class="btn btn-secondary">Copy diagnostic report</button></div><pre id="ssLog" style="white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font-size:.8rem"></pre>
+<div class="controls-row ss-fold-controls"><button class="btn btn-secondary" type="button" id="ssExpandAll">Expand all</button><button class="btn btn-secondary" type="button" id="ssCollapseAll">Collapse all</button></div><details class="ss-fold" open><summary>Musical analysis</summary><div class="ss-fold-body"><div id="ssFeatures" class="metrics-grid"></div><div id="ssMusicReport"></div></div></details><section aria-label="Similar songs"><p id="ssMatchSummary" role="status" style="color:var(--muted)">Analyze a recording or enter a chord progression to find similar songs.</p><details class="ss-fold" open><summary>Similar songs — chord progression matches</summary><div class="ss-fold-body"><div id="ssChordResults"></div></div></details><details class="ss-fold"><summary>Similar songs — expanded catalogue</summary><div class="ss-fold-body"><div id="ssCorpusResults"></div></div></details></section><details class="ss-fold"><summary>Beat & groove analysis</summary><div class="ss-fold-body"><div id="ssGrooveResults"></div></div></details><details class="ss-fold"><summary>Stylistic references</summary><div class="ss-fold-body"><div id="ssStyleResults"></div></div></details><details class="ss-fold"><summary>Deeper AI musical analysis (optional)</summary><div class="ss-fold-body"><div class="progression-box"><h3>Deeper AI musical analysis (optional)</h3><p>For the full ChatGPT-style analysis, copy the generated prompt, open ChatGPT and attach the original audio. No API key or audio upload from Sonic Scope is required.</p><div class="controls-row"><button class="btn btn-secondary" id="ssCopyReport">Copy analysis prompt</button><a class="btn btn-secondary" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT</a></div><p id="ssReportStatus" role="status"></p><textarea id="ssReportText" hidden style="width:100%;min-height:120px"></textarea></div></div></details>
+<details class="ss-fold" open><summary>Detected chord progression & search</summary><div class="ss-fold-body"><div class="progression-box"><h3>Detected chord progression</h3><label>Chord analysis window <select id="ssChordWindow"><option value="1">1 second</option><option value="2">2 seconds</option><option value="4" selected>4 seconds</option></select></label><p>Correct the detected chords if needed, or enter a progression directly (e.g. E B C#m A). This search works even if audio decoding fails.</p><input id="ssChordEdit" style="width:100%;padding:10px;font-size:16px" placeholder="Chord progression"><div class="controls-row"><button class="btn" id="ssChordSearch">Search / refresh similar songs</button></div></div></div></details><details class="ss-fold"><summary>Melody analysis & searches</summary><div class="ss-fold-body"><div id="ssMelody"></div></div></details><details class="ss-fold"><summary>Direct audio comparisons</summary><div class="ss-fold-body"><div id="ssResults"></div></div></details><details class="ss-fold"><summary>Additional musical reference suggestions</summary><div class="ss-fold-body"><div id="ssReferenceResults"></div></div></details><details class="ss-fold"><summary>Diagnostics & built-in test</summary><div class="ss-fold-body"><div class="controls-row"><button id="ssTest" class="btn btn-secondary">Run built-in audio test</button><button id="ssDiag" class="btn btn-secondary">Copy diagnostic report</button></div><pre id="ssLog" style="white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font-size:.8rem"></pre></div></details>
 <p style="color:var(--muted);font-size:.85rem">Matches are ranked by musical features, not proof of copying or exact riff identity. Chord matches use approximate curated sections and McGill Billboard annotations (via corpusmusic/bb-cluster, GPL-3.0 repository; original annotations CC0). They are separate from melody and direct audio matches. Online preview availability and browser access vary. Your uploaded audio is not sent to the catalogue. A local reference collection works without online search.</p>
 <label><input type="checkbox" id="ssOnline"> Attempt online preview comparisons (experimental)</label>
 </section>
@@ -349,8 +362,8 @@
     </div>
 
     <!-- Harmonic Analysis Report Section -->
-    <div class="panel">
-      <div class="section-title">📊 Harmonic Audit & Musical Metadata</div>
+    <details class="panel ss-fold" open>
+      <summary>Harmonic audit & musical metadata</summary><div class="ss-fold-body">
       
       <div class="metrics-grid">
         <div class="metric-card">
@@ -381,15 +394,15 @@
           <!-- Chord badges will be added here -->
         </div>
       </div>
-    </div>
+    </div></details>
 
     <!-- Compositional Development & Suggestions Section -->
-    <div class="panel">
-      <div class="section-title">💡 Compositional Development & Opportunities</div>
+    <details class="panel ss-fold">
+      <summary>Compositional development & opportunities</summary><div class="ss-fold-body">
       <div id="suggestionsList">
         <!-- Suggestions will be added here -->
       </div>
-    </div>
+    </div></details>
   </main>
 
   <footer>
@@ -647,6 +660,9 @@ function tab(match){
  if(match){const b=$('stopBtn');if(b&&!b.disabled)b.click();}else $('ssAudio').pause();
 }
 $('ssOriginal').onclick=()=>tab(false);$('ssSimilar').onclick=()=>tab(true);tab(false);
+function setAllSections(open){for(const section of panel.querySelectorAll('details.ss-fold'))section.open=open;}
+$('ssExpandAll').onclick=()=>setAllSections(true);
+$('ssCollapseAll').onclick=()=>setAllSections(false);
 let file=null, refs=[], url='', job=0, ctx;
 const status=s=>{$('ssStatus').textContent=s;};
 const log=s=>{$('ssLog').textContent+=s+'\n';};
@@ -1038,7 +1054,7 @@ function node(tag,text){const n=document.createElement(tag);if(text!==undefined)
 function show(results){const box=$('ssResults');box.replaceChildren();for(const r of results.sort((a,b)=>b.score-a.score).slice(0,20)){const card=node('div');card.className='suggestion-item';const title=node('div',r.title+' — '+r.score+'/100');title.className='suggestion-title';card.append(title,node('p',r.source+' · Harmonic profile '+Math.round(r.harmonic*100)+'% · Tone '+Math.round(r.tone*100)+'% · Longest pitch-movement pattern '+r.motif+' intervals'+(r.tempo===null?'':' · Tempo similarity '+Math.round(r.tempo*100)+'%')));if(r.preview){const audio=node('audio');audio.controls=true;audio.preload='none';audio.src=r.preview;audio.style.width='100%';card.append(audio);}if(r.link){const link=node('a','Open in Apple Music');link.href=r.link;link.target='_blank';link.rel='noopener noreferrer';link.style.color='var(--accent)';card.append(link);}box.append(card);}}
 $('ssRun').onclick=async()=>{
  if(!file)return;const token=++job,source=file,local=refs.slice(),online=$('ssOnline').checked,query=$('ssQuery').value.trim()||$('ssStyle').value;
- $('ssRun').disabled=true;$('ssCancel').disabled=false;$('ssResults').replaceChildren();$('ssReferenceResults').replaceChildren();$('ssFeatures').replaceChildren();$('ssLog').textContent='Sonic Scope v5.4\n';$('ssMelody').replaceChildren();log('File: '+source.name+' · '+source.size+' bytes');reportAudio=null;reportNotes=[];currentGroove=null;grooveAudioMatches=[];$('ssGrooveResults').replaceChildren();$('ssMusicReport').replaceChildren();$('ssChordEdit').value='';$('ssReportText').value='';$('ssChordResults').replaceChildren();$('ssCorpusResults').replaceChildren();sequenceGeneration++;$('ssStyleResults').replaceChildren();$('ssMatchSummary').textContent='Analyzing your recording for chord progression matches…';status('Decoding your recording…');
+ $('ssRun').disabled=true;$('ssCancel').disabled=false;$('ssResults').replaceChildren();$('ssReferenceResults').replaceChildren();$('ssFeatures').replaceChildren();$('ssLog').textContent='Sonic Scope v5.5\n';$('ssMelody').replaceChildren();log('File: '+source.name+' · '+source.size+' bytes');reportAudio=null;reportNotes=[];currentGroove=null;grooveAudioMatches=[];$('ssGrooveResults').replaceChildren();$('ssMusicReport').replaceChildren();$('ssChordEdit').value='';$('ssReportText').value='';$('ssChordResults').replaceChildren();$('ssCorpusResults').replaceChildren();sequenceGeneration++;$('ssStyleResults').replaceChildren();$('ssMatchSummary').textContent='Analyzing your recording for chord progression matches…';status('Decoding your recording…');
  let results=[],failed=0,total=0; const errors={};let progressionSearch=null;
  try{const buf=await decode(await source.arrayBuffer());const start=Math.max(0,Number($('ssStart').value)||0),length=Number($('ssLength').value);log('Decoded: '+buf.duration.toFixed(2)+' s · '+buf.sampleRate+' Hz · '+buf.numberOfChannels+' channels');if(start>=buf.duration)throw Error('Start time is outside the recording.');status('Detecting chord sequence…');try{const chords=await detectChordSequence(buf,start,length,token);if(token!==job)return;$('ssChordEdit').value=chords.map(chordLabel).join(' ');log('Detected progression: '+$('ssChordEdit').value);progressionSearch=runProgressions();buildReport();}catch(e){log('Chord sequence: '+e.message);}status('Analyzing beat and groove…');try{currentGroove=await analyzeGroove(buf,start,length,token);if(token!==job)return;renderGroove();log('Groove tempo: '+currentGroove.bpm.toFixed(1));}catch(e){if(token!==job)return;$('ssGrooveResults').textContent='Groove analysis: '+e.message;log('Groove: '+e.message);}status('Extracting harmonic features…');const a=await features(buf,start,Math.min(length,60),token);if(token!==job)return;
  reportAudio={...a,duration:buf.duration};buildReport();showReferences(a);log('Rendered '+$('ssReferenceResults').querySelectorAll('.suggestion-item').length+' reference suggestions.');status('Tracking the melody…');try{const notes=await melodyTrack(buf,start,Math.min(length,30),token);if(token!==job)return;reportNotes=notes;melodyUI(notes);buildReport();log('Stable melody events: '+notes.length);}catch(e){log('Melody extraction: '+e.message);}
