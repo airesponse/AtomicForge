@@ -294,6 +294,40 @@
   </header>
 
   <main>
+<nav class="controls-row" aria-label="Sonic Scope tools" id="ssTabs" style="margin:0">
+<button class="btn" id="ssOriginal" aria-pressed="true">Harmonic Analysis</button>
+<button class="btn btn-secondary" id="ssSimilar" aria-pressed="false">Similar Songs</button>
+</nav>
+<section class="panel" id="ssMatchPanel" hidden>
+<div class="section-title">Similar Songs — Riff Finder</div>
+<p>Compare a riff or recording with real song previews and your own reference recordings. Audio analysis runs on your device.</p>
+<label for="ssFile" class="btn">Choose music file</label>
+<input id="ssFile" type="file" accept="audio/*,.m4a,.mp3,.wav,.aac">
+<p id="ssName" aria-live="polite">No file selected</p>
+<audio id="ssAudio" controls style="width:100%" hidden></audio>
+<div class="controls-row">
+<label>Start (seconds) <input id="ssStart" type="number" min="0" value="0" style="width:75px"></label>
+<label>Length <select id="ssLength"><option>10</option><option selected>20</option><option>30</option><option>60</option></select> s</label>
+</div>
+<div class="controls-row">
+<label for="ssStyle">Search catalogue</label>
+<select id="ssStyle"><option value="rock guitar">Rock / guitar</option><option value="blues guitar">Blues</option><option value="jazz guitar">Jazz</option><option value="metal guitar">Metal</option><option value="indie rock">Indie</option><option value="pop">Pop</option><option value="funk">Funk</option><option value="country guitar">Country</option><option value="soul">Soul</option></select>
+<input id="ssQuery" placeholder="Optional artist, genre or song" style="max-width:100%;flex:1">
+</div>
+<div class="controls-row">
+<label class="btn btn-secondary" for="ssRefs">Add local reference songs</label>
+<input id="ssRefs" type="file" multiple accept="audio/*,.m4a,.mp3,.wav,.aac">
+<span id="ssRefCount">0 local songs</span>
+<button class="btn btn-secondary" id="ssClear">Clear references</button>
+</div>
+<div class="controls-row"><button class="btn" id="ssRun" disabled>Find similar songs</button><button class="btn btn-secondary" id="ssCancel" disabled>Cancel</button></div>
+<p id="ssStatus" role="status" aria-live="polite"></p>
+<div id="ssFeatures" class="metrics-grid"></div>
+<div id="ssResults"></div>
+<p style="color:var(--muted);font-size:.85rem">Matches are ranked by musical features, not proof of copying or exact riff identity. Online search samples Apple Music/iTunes previews (Canada); preview availability and browser access vary. Your uploaded audio is not sent to the catalogue. A local reference collection works without online search.</p>
+<label><input type="checkbox" id="ssOnline" checked> Search online previews</label>
+</section>
+
     <!-- Audio Import Panel -->
     <div class="panel">
       <div class="upload-zone" id="dropZone" role="button" tabindex="0" aria-label="Choose or drop an audio file">
@@ -598,5 +632,85 @@
 
     updateControls();
   </script>
+
+<script>
+(() => {
+'use strict';
+const $=id=>document.getElementById(id);
+const panel=$('ssMatchPanel'), main=panel.parentElement;
+const original=[...main.children].filter(e=>e!==panel&&e.id!=='ssTabs');
+const initial=new Map(original.map(e=>[e,e.style.display]));
+function tab(match){
+ panel.hidden=!match; panel.style.display=match?'block':'none';
+ for(const e of original)e.style.display=match?'none':initial.get(e);
+ for(const [id,on] of [['ssOriginal',!match],['ssSimilar',match]]){$(id).classList.toggle('btn-secondary',!on);$(id).setAttribute('aria-pressed',String(on));}
+ if(match){const b=$('stopBtn');if(b&&!b.disabled)b.click();}else $('ssAudio').pause();
+}
+$('ssOriginal').onclick=()=>tab(false);$('ssSimilar').onclick=()=>tab(true);tab(false);
+let file=null, refs=[], url='', job=0, ctx;
+const status=s=>$('ssStatus').textContent=s;
+const yieldUI=()=>new Promise(r=>setTimeout(r,0));
+const context=()=>ctx||(ctx=new (window.AudioContext||window.webkitAudioContext)());
+const decode=async bytes=>context().decodeAudioData(bytes);
+$('ssFile').onchange=e=>{const f=e.target.files[0];if(!f)return;file=f;if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);$('ssAudio').src=url;$('ssAudio').hidden=false;$('ssName').textContent=f.name;$('ssRun').disabled=false;$('ssStart').value=0;e.target.value='';};
+$('ssRefs').onchange=e=>{refs.push(...e.target.files);$('ssRefCount').textContent=refs.length+' local songs';e.target.value='';};
+$('ssClear').onclick=()=>{refs=[];$('ssRefCount').textContent='0 local songs';};
+$('ssCancel').onclick=()=>{job++;status('Cancelled.');$('ssRun').disabled=!file;$('ssCancel').disabled=true;};
+function fft(re,im){
+ const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){[re[i],re[j]]=[re[j],re[i]];}}
+ for(let len=2;len<=n;len*=2){const a=-2*Math.PI/len;for(let i=0;i<n;i+=len){for(let k=0;k<len/2;k++){const c=Math.cos(a*k),s=Math.sin(a*k),j=i+k,l=j+len/2,x=re[l]*c-im[l]*s,y=re[l]*s+im[l]*c;re[l]=re[j]-x;im[l]=im[j]-y;re[j]+=x;im[j]+=y;}}}
+}
+const norm=a=>{const s=Math.sqrt(a.reduce((v,x)=>v+x*x,0));return a.map(x=>s?x/s:0);};
+const dot=(a,b)=>a.reduce((v,x,i)=>v+x*(b[i]||0),0);
+async function features(buf,start,length,token){
+ const sr=buf.sampleRate,n=4096,hop=Math.max(1,Math.round(sr*.05)),channels=Array.from({length:buf.numberOfChannels},(_,i)=>buf.getChannelData(i));
+ const first=Math.floor(start*sr),last=Math.min(buf.length,first+length*sr);
+ if(last-first<n)throw Error('Select a longer section of audio.');
+ let chroma=Array(12).fill(0),bands=Array(8).fill(0),interval=Array(12).fill(0),seq=[],flux=[],prev=null,old=-1,energy=0,count=0;
+ const win=Float64Array.from({length:n},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/(n-1)));
+ for(let pos=first;pos+n<=last;pos+=hop){
+ if(token!==job)throw Error('Cancelled');
+ const re=new Float64Array(n),im=new Float64Array(n);
+ for(let i=0;i<n;i++){let x=0;for(const c of channels)x+=c[pos+i];x/=channels.length;energy+=x*x;re[i]=x*win[i];}
+ fft(re,im);const ch=Array(12).fill(0),mag=new Float64Array(n/2);let fl=0;
+ for(let k=1;k<n/2;k++){const hz=k*sr/n,m=Math.hypot(re[k],im[k]);mag[k]=Math.log1p(m);if(prev)fl+=Math.max(0,mag[k]-prev[k]);if(hz>=55&&hz<9000){const b=Math.min(7,Math.max(0,Math.floor(Math.log2(hz/55))));bands[b]+=m;}
+ if(hz>=70&&hz<=2500&&m>Math.hypot(re[k-1],im[k-1])&&m>Math.hypot(re[k+1],im[k+1])){const note=Math.round(69+12*Math.log2(hz/440));ch[(note%12+12)%12]+=Math.sqrt(m);}}
+ prev=mag;flux.push(fl);const c=norm(ch);for(let k=0;k<12;k++)chroma[k]+=c[k];
+ const peak=c.indexOf(Math.max(...c));if(c[peak]>.35&&peak!==old){if(old>=0)interval[(peak-old+12)%12]++;seq.push(peak);old=peak;}
+ if(++count%24===0)await yieldUI();
+ }
+ if(Math.sqrt(energy/(count*n))<.0001)throw Error('The selected section is silent.');
+ const avg=flux.reduce((a,b)=>a+b,0)/flux.length;let best=0,bpm=0;
+ for(let lag=6;lag<=30&&lag<flux.length/2;lag++){let v=0,d=0,e=0;for(let i=lag;i<flux.length;i++){const a=flux[i]-avg,b=flux[i-lag]-avg;v+=a*b;d+=a*a;e+=b*b;}const corr=v/Math.sqrt(d*e||1);if(corr>best){best=corr;bpm=60/(lag*.05);}}
+ return {chroma:norm(chroma),bands:norm(bands),interval:norm(interval),seq,bpm:best>.12?bpm:0};
+}
+function compare(a,b){
+ let harmonic=0;for(let shift=0;shift<12;shift++)harmonic=Math.max(harmonic,dot(a.chroma,b.chroma.map((_,i)=>b.chroma[(i+shift)%12])));
+ const tone=dot(a.bands,b.bands),movement=dot(a.interval,b.interval);
+ const ai=a.seq.slice(1).map((x,i)=>(x-a.seq[i]+12)%12),bi=b.seq.slice(1).map((x,i)=>(x-b.seq[i]+12)%12);
+ let motif=0;for(let i=0;i<ai.length;i++)for(let j=0;j<bi.length;j++){let k=0;while(k<12&&i+k<ai.length&&j+k<bi.length&&ai[i+k]===bi[j+k])k++;motif=Math.max(motif,k);}
+ const tempo=a.bpm&&b.bpm?Math.max(...[.5,1,2].map(r=>Math.exp(-3*Math.abs(Math.log(a.bpm/(b.bpm*r)))))):null;
+ const terms=[[harmonic,.30],[tone,.20],[movement,.20],[Math.min(1,motif/8),.20]];if(tempo!==null)terms.push([tempo,.10]);
+ return {score:Math.round(100*terms.reduce((s,[v,w])=>s+v*w,0)/terms.reduce((s,[v,w])=>s+w,0)),harmonic, tone, movement,motif,tempo};
+}
+function catalogue(query){
+ return new Promise((resolve,reject)=>{const name='ssCatalog'+Date.now()+Math.floor(Math.random()*10000),s=document.createElement('script');let timer;const end=(err,data)=>{clearTimeout(timer);s.remove();delete window[name];err?reject(err):resolve(data);};window[name]=d=>end(null,d.results||[]);s.onerror=()=>end(Error('Catalogue unavailable'));timer=setTimeout(()=>end(Error('Catalogue timed out')),12000);s.src='https://itunes.apple.com/search?country=CA&media=music&entity=song&limit=35&term='+encodeURIComponent(query)+'&callback='+name;document.head.append(s);});
+}
+function node(tag,text){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;}
+function show(results){const box=$('ssResults');box.replaceChildren();for(const r of results.sort((a,b)=>b.score-a.score).slice(0,20)){const card=node('div');card.className='suggestion-item';const title=node('div',r.title+' — '+r.score+'/100');title.className='suggestion-title';card.append(title,node('p',r.source+' · Harmonic profile '+Math.round(r.harmonic*100)+'% · Tone '+Math.round(r.tone*100)+'% · Longest pitch-movement pattern '+r.motif+' intervals'+(r.tempo===null?'':' · Tempo similarity '+Math.round(r.tempo*100)+'%')));if(r.preview){const audio=node('audio');audio.controls=true;audio.preload='none';audio.src=r.preview;audio.style.width='100%';card.append(audio);}if(r.link){const link=node('a','Open in Apple Music');link.href=r.link;link.target='_blank';link.rel='noopener noreferrer';link.style.color='var(--accent)';card.append(link);}box.append(card);}}
+$('ssRun').onclick=async()=>{
+ if(!file)return;const token=++job,source=file,local=refs.slice(),online=$('ssOnline').checked,query=$('ssQuery').value.trim()||$('ssStyle').value;
+ $('ssRun').disabled=true;$('ssCancel').disabled=false;$('ssResults').replaceChildren();$('ssFeatures').replaceChildren();status('Analyzing your recording…');
+ let results=[],failed=0,total=0;
+ try{const buf=await decode(await source.arrayBuffer());const start=Math.max(0,Number($('ssStart').value)||0),length=Number($('ssLength').value);const a=await features(buf,start,length,token);if(token!==job)return;
+ const summary=node('div','Estimated tempo: '+(a.bpm?Math.round(a.bpm)+' BPM':'uncertain')+' · '+a.seq.length+' detected pitch changes');summary.className='metric-card';$('ssFeatures').append(summary);
+ let candidates=local.map(f=>({title:f.name,source:'Local reference',file:f}));let catalogError='';
+ if(online){status('Searching catalogue…');try{const items=await catalogue(query);const seen=new Set();for(const t of items){if(!t.previewUrl||seen.has(t.trackId))continue;seen.add(t.trackId);candidates.push({title:t.trackName+' — '+t.artistName,source:'Catalogue preview',preview:t.previewUrl,link:t.trackViewUrl});}}catch(e){catalogError=e.message;}}
+ for(const c of candidates){if(token!==job)return;total++;status('Comparing '+total+' of '+candidates.length+' · '+results.length+' scored');try{let bytes;if(c.file)bytes=await c.file.arrayBuffer();else{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);try{const response=await fetch(c.preview,{signal:controller.signal});if(!response.ok)throw Error('Preview unavailable');bytes=await response.arrayBuffer();}finally{clearTimeout(timer);}}const b=await decode(bytes);let match=null;const span=Math.min(length,20,b.duration);for(const offset of [...new Set([0,Math.max(0,(b.duration-span)/2),Math.max(0,b.duration-span)])]){const x=compare(a,await features(b,offset,span,token));if(!match||x.score>match.score)match=x;}if(token!==job)return;results.push({...c,...match});show(results);}catch(e){failed++;}}
+ if(token===job)status(results.length?'Ranked '+results.length+' recordings. '+failed+' unavailable. '+catalogError:'No recordings could be compared. Try another catalogue search or add local reference songs. '+catalogError+' '+failed+' unavailable.');
+ }catch(e){if(token===job)status(e.message||'Unable to analyze the recording.');}finally{if(token===job){$('ssRun').disabled=!file;$('ssCancel').disabled=true;}}
+};
+})();
+</script>
 </body>
 </html>
