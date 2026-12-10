@@ -320,8 +320,8 @@
 <span id="ssRefCount">0 local songs</span>
 <button class="btn btn-secondary" id="ssClear">Clear references</button>
 </div>
-<div class="controls-row"><button class="btn" id="ssRun" disabled>Analyze & find similar songs · v5</button><button class="btn btn-secondary" id="ssCancel" disabled>Cancel</button></div>
-<p id="ssStatus" role="status" aria-live="polite"></p>
+<div class="controls-row"><button class="btn" id="ssRun" disabled>Analyze & find similar songs · v5.1</button><button class="btn btn-secondary" id="ssCancel" disabled>Cancel</button></div>
+<p id="ssStatus" role="status" aria-live="polite"></p><div class="controls-row"><button class="btn" id="ssDownloadPDF" disabled>Download PDF report</button><button class="btn btn-secondary" id="ssPrintReport" disabled>Print / view PDF</button></div><p id="ssPDFStatus" role="status" style="color:var(--muted);font-size:.85rem"></p>
 <div id="ssFeatures" class="metrics-grid"></div><div id="ssMusicReport"></div><div class="progression-box"><h3>Deeper AI musical analysis (optional)</h3><p>For the full ChatGPT-style analysis, copy the generated prompt, open ChatGPT and attach the original audio. No API key or audio upload from Sonic Scope is required.</p><div class="controls-row"><button class="btn btn-secondary" id="ssCopyReport">Copy analysis prompt</button><a class="btn btn-secondary" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT</a></div><p id="ssReportStatus" role="status"></p><textarea id="ssReportText" hidden style="width:100%;min-height:120px"></textarea></div>
 <div class="progression-box"><h3>Detected chord progression</h3><label>Chord analysis window <select id="ssChordWindow"><option value="1">1 second</option><option value="2">2 seconds</option><option value="4" selected>4 seconds</option></select></label><p>Correct the detected chords if needed, or enter a progression directly (e.g. E B C#m A). This search works even if audio decoding fails.</p><input id="ssChordEdit" style="width:100%;padding:10px;font-size:16px" placeholder="Chord progression"><div class="controls-row"><button class="btn" id="ssChordSearch">Search by chord progression</button></div></div><div id="ssChordResults"></div><div id="ssCorpusResults"></div><div id="ssMelody"></div><div id="ssResults"></div><div id="ssReferenceResults"></div><div class="controls-row"><button id="ssTest" class="btn btn-secondary">Run built-in audio test</button><button id="ssDiag" class="btn btn-secondary">Copy diagnostic report</button></div><pre id="ssLog" style="white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font-size:.8rem"></pre>
 <p style="color:var(--muted);font-size:.85rem">Matches are ranked by musical features, not proof of copying or exact riff identity. Chord matches use approximate curated sections and McGill Billboard annotations (via corpusmusic/bb-cluster, GPL-3.0 repository; original annotations CC0). They are separate from melody and direct audio matches. Online preview availability and browser access vary. Your uploaded audio is not sent to the catalogue. A local reference collection works without online search.</p>
@@ -903,6 +903,87 @@ function buildReport(){
 $('ssCopyReport').onclick=async()=>{try{await navigator.clipboard.writeText($('ssReportText').value);$('ssReportStatus').textContent='Copied. Open ChatGPT, paste the prompt, and attach your original audio.';}catch(e){$('ssReportText').hidden=false;$('ssReportText').select();$('ssReportStatus').textContent='Select and copy the prompt manually.';}};
 $('ssStyle').addEventListener('change',buildReport);
 
+function makeReportPDF(rows){
+ // Self-contained, searchable, paginated US Letter PDF, with URI annotations.
+ const ascii=s=>String(s??'').replace(/♯/g,'#').replace(/♭/g,'b').replace(/[–—−]/g,'-').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[·•]/g,' | ').replace(/…/g,'...').replace(/↗/g,'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x20-\x7e]/g,' ');
+ const esc=s=>ascii(s).replace(/([\\()])/g,'\\$1');
+ const pages=[];let p,y;
+ const line=(str,x,yy,size,bold=false,color='0.12 0.16 0.22')=>`BT /${bold?'F2':'F1'} ${size} Tf ${color} rg 1 0 0 1 ${x} ${yy} Tm (${esc(str)}) Tj ET\n`;
+ const wrap=(value,max)=>{const result=[];let current='';for(let word of ascii(value).trim().split(/\s+/)){while(word.length>max){if(current){result.push(current);current='';}result.push(word.slice(0,max));word=word.slice(max);}if(!word)continue;if(current.length+word.length+1>max){result.push(current);current=word;}else current+=(current?' ':'')+word;}if(current)result.push(current);return result;};
+ function newPage(){p={body:'',links:[]};pages.push(p);p.body+='0.10 0.13 0.19 rg 0 742 612 50 re f\n'+line('ATOMIC FORGE  /  THE SONIC SCOPE',42,762,13,true,'1 1 1')+'0.87 0.46 0.12 RG 2 w 42 729 m 570 729 l S\n';y=708;}
+ newPage();
+ for(const row of rows){
+ const kind=row.kind||'text',size=kind==='title'?19:kind==='heading'?14:kind==='song'?11:10,bold=kind==='title'||kind==='heading'||kind==='song';
+ const before=kind==='heading'?13:kind==='song'?7:3,leading=size+4,after=kind==='heading'?6:3;
+ const lines=wrap(row.text,Math.floor(528/(size*.70)));
+ if(!lines.length)continue;
+ // Keep headings and short song entries with following content where possible.
+ const reserve=kind==='heading'||kind==='song'?32:0;
+ if(y-before-lines.length*leading-after-reserve<55&&lines.length*leading<630)newPage();
+ y-=before;
+ for(const part of lines){if(y<58)newPage();p.body+=line(part,42,y,size,bold,row.url?'0.05 0.30 0.65':kind==='heading'?'0.55 0.24 0.06':'0.12 0.16 0.22');
+ if(row.url&&/^https?:\/\//i.test(row.url))p.links.push({url:row.url,rect:[42,y-3,Math.min(570,42+part.length*size*.68),y+size]});y-=leading;}
+ y-=after;
+ }
+ const objs=[null,'<< /Type /Catalog /Pages 2 0 R >>','', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];
+ const add=x=>(objs.push(x),objs.length-1),kids=[];
+ for(let i=0;i<pages.length;i++){const pg=pages[i];pg.body+='0.75 0.78 0.82 RG 0.5 w 42 43 m 570 43 l S\n'+line('Sonic Scope | Musical discovery report',42,28,9,false,'0.35 0.39 0.45')+line('Page '+(i+1)+' of '+pages.length,500,28,9,false,'0.35 0.39 0.45');
+ const contents=add('<< /Length '+pg.body.length+' >>\nstream\n'+pg.body+'endstream');
+ const ann=pg.links.map(a=>add('<< /Type /Annot /Subtype /Link /Rect ['+a.rect.join(' ')+'] /Border [0 0 0] /A << /S /URI /URI ('+esc(a.url)+') >> >>'));
+ kids.push(add('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents '+contents+' 0 R'+(ann.length?' /Annots ['+ann.map(a=>a+' 0 R').join(' ')+']':'')+' >>'));}
+ objs[2]='<< /Type /Pages /Count '+kids.length+' /Kids ['+kids.map(k=>k+' 0 R').join(' ')+'] >>';
+ let pdf='%PDF-1.4\n',offsets=[0];for(let i=1;i<objs.length;i++){offsets.push(pdf.length);pdf+=i+' 0 obj\n'+objs[i]+'\nendobj\n';}const xref=pdf.length;pdf+='xref\n0 '+objs.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+objs.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';return pdf;
+}
+function reportRows(){
+ const out=[],add=(kind,text,url)=>{if(String(text||'').trim())out.push({kind,text:String(text).trim(),url});};
+ const ids=[['ssMusicReport','Musical analysis and recommendations'],['ssFeatures','Audio analysis summary'],['ssChordResults','Built-in chord progression matches'],['ssCorpusResults','Expanded catalogue matches'],['ssMelody','Detected melody and melody searches'],['ssResults','Direct audio comparisons'],['ssReferenceResults','Additional musical reference suggestions']];
+ if(!ids.some(([id])=>$(id)?.querySelector('.metric-card,.suggestion-item'))&&!$('ssChordEdit').value.trim())return [];
+ add('title','Musical discovery report');
+ add('text','Recording: '+(file?file.name:'Manual chord progression / built-in test'));
+ add('text','Exported: '+new Date().toLocaleString());
+ add('text','Selected style: '+$('ssStyle').selectedOptions[0].textContent);
+ if(file)add('text','Selected start: '+$('ssStart').value+' seconds | Selected length: '+$('ssLength').selectedOptions[0].textContent);
+ add('text','Analysis status: '+$('ssStatus').textContent);
+ const progression=$('ssChordEdit').value.trim();
+ if(progression){add('heading','Detected or edited chord sequence');add('text',progression);}
+ function walk(el){
+ if(el.nodeType===3){add('text',el.textContent);return;}
+ if(el.nodeType!==1||el.hidden||['BUTTON','INPUT','SELECT','AUDIO','TEXTAREA','CANVAS','SCRIPT'].includes(el.tagName))return;
+ if(el.classList.contains('metric-card')){const label=el.querySelector('.metric-label'),value=el.querySelector('.metric-value');add('text',label&&value?label.textContent+': '+value.textContent:el.textContent);return;}
+ if(el.classList.contains('suggestion-title')){add('song',el.textContent);return;}
+ if(/^H[1-6]$/.test(el.tagName)){add('heading',el.textContent);return;}
+ if(el.tagName==='A'){add('text',el.textContent,el.href);return;}
+ if(el.tagName==='P'){add('text',el.textContent);return;}
+ for(const child of el.childNodes)walk(child);
+ }
+ for(const [id,title] of ids){const el=$(id);if(!el||!el.textContent.trim())continue;add('heading',title);for(const child of el.childNodes)walk(child);}
+ add('heading','Interpretation and limitations');
+ add('text','Estimates and chord-based matches are approximate. Stylistic suggestions are not verified melody or audio matches. A common chord progression does not imply copying. Online catalogue coverage and preview availability vary. The report includes all results displayed at the time of export; any unfinished searches may be incomplete.');
+ return out;
+}
+function syncPDF(){
+ const b=$('ssDownloadPDF'),p=$('ssPrintReport');
+ if(!b||!p)return;
+ const ready=!!document.querySelector('#ssMusicReport .metric-card,#ssFeatures .metric-card,#ssChordResults .suggestion-item,#ssCorpusResults .suggestion-item,#ssMelody .suggestion-item,#ssResults .suggestion-item,#ssReferenceResults .suggestion-item');
+ b.disabled=p.disabled=!ready;
+}
+function exportPDF(print){
+ const rows=reportRows();if(!rows.length){$('ssPDFStatus').textContent='Analyze a recording or search a chord progression first.';return;}
+ const name=(file?file.name.replace(/\.[^.]+$/,''):'Sonic Scope').replace(/[\\/:*?"<>|]/g,'_')+' - Sonic Scope Report.pdf';
+ try{
+ const blob=new Blob([makeReportPDF(rows)],{type:'application/pdf'}),url=URL.createObjectURL(blob);
+ if(print){const tab=window.open(url,'_blank');if(!tab){const a=node('a','Open printable PDF');a.href=url;a.target='_blank';a.rel='noopener noreferrer';$('ssPDFStatus').replaceChildren(a);}else $('ssPDFStatus').textContent='PDF opened. Use the PDF viewer’s Print or Share command.';}
+ else{const a=node('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();$('ssPDFStatus').textContent='PDF generated: '+name;}
+ // Allow Safari time to finish consuming the Blob URL.
+ setTimeout(()=>URL.revokeObjectURL(url),600000);
+ }catch(e){$('ssPDFStatus').textContent='PDF export failed: '+e.message;}
+}
+$('ssDownloadPDF').onclick=()=>exportPDF(false);
+$('ssPrintReport').onclick=()=>exportPDF(true);
+const pdfObserver=new MutationObserver(syncPDF);
+for(const id of ['ssMusicReport','ssFeatures','ssChordResults','ssCorpusResults','ssMelody','ssResults','ssReferenceResults'])pdfObserver.observe($(id),{subtree:true,childList:true,characterData:true});
+syncPDF();
+
 function catalogue(query){
  return new Promise((resolve,reject)=>{const name='ssCatalog'+Date.now()+Math.floor(Math.random()*10000),s=document.createElement('script');let timer;const end=(err,data)=>{clearTimeout(timer);s.remove();delete window[name];err?reject(err):resolve(data);};window[name]=d=>end(null,d.results||[]);s.onerror=()=>end(Error('Catalogue unavailable'));timer=setTimeout(()=>end(Error('Catalogue timed out')),12000);s.src='https://itunes.apple.com/search?country=CA&media=music&entity=song&limit=35&term='+encodeURIComponent(query)+'&callback='+name;document.head.append(s);});
 }
@@ -910,7 +991,7 @@ function node(tag,text){const n=document.createElement(tag);if(text!==undefined)
 function show(results){const box=$('ssResults');box.replaceChildren();for(const r of results.sort((a,b)=>b.score-a.score).slice(0,20)){const card=node('div');card.className='suggestion-item';const title=node('div',r.title+' — '+r.score+'/100');title.className='suggestion-title';card.append(title,node('p',r.source+' · Harmonic profile '+Math.round(r.harmonic*100)+'% · Tone '+Math.round(r.tone*100)+'% · Longest pitch-movement pattern '+r.motif+' intervals'+(r.tempo===null?'':' · Tempo similarity '+Math.round(r.tempo*100)+'%')));if(r.preview){const audio=node('audio');audio.controls=true;audio.preload='none';audio.src=r.preview;audio.style.width='100%';card.append(audio);}if(r.link){const link=node('a','Open in Apple Music');link.href=r.link;link.target='_blank';link.rel='noopener noreferrer';link.style.color='var(--accent)';card.append(link);}box.append(card);}}
 $('ssRun').onclick=async()=>{
  if(!file)return;const token=++job,source=file,local=refs.slice(),online=$('ssOnline').checked,query=$('ssQuery').value.trim()||$('ssStyle').value;
- $('ssRun').disabled=true;$('ssCancel').disabled=false;$('ssResults').replaceChildren();$('ssReferenceResults').replaceChildren();$('ssFeatures').replaceChildren();$('ssLog').textContent='Sonic Scope v5\n';$('ssMelody').replaceChildren();log('File: '+source.name+' · '+source.size+' bytes');reportAudio=null;reportNotes=[];$('ssMusicReport').replaceChildren();$('ssChordEdit').value='';$('ssReportText').value='';$('ssChordResults').replaceChildren();$('ssCorpusResults').replaceChildren();sequenceGeneration++;status('Decoding your recording…');
+ $('ssRun').disabled=true;$('ssCancel').disabled=false;$('ssResults').replaceChildren();$('ssReferenceResults').replaceChildren();$('ssFeatures').replaceChildren();$('ssLog').textContent='Sonic Scope v5.1\n';$('ssMelody').replaceChildren();log('File: '+source.name+' · '+source.size+' bytes');reportAudio=null;reportNotes=[];$('ssMusicReport').replaceChildren();$('ssChordEdit').value='';$('ssReportText').value='';$('ssChordResults').replaceChildren();$('ssCorpusResults').replaceChildren();sequenceGeneration++;status('Decoding your recording…');
  let results=[],failed=0,total=0; const errors={};
  try{const buf=await decode(await source.arrayBuffer());const start=Math.max(0,Number($('ssStart').value)||0),length=Number($('ssLength').value);log('Decoded: '+buf.duration.toFixed(2)+' s · '+buf.sampleRate+' Hz · '+buf.numberOfChannels+' channels');if(start>=buf.duration)throw Error('Start time is outside the recording.');status('Detecting chord sequence…');try{const chords=await detectChordSequence(buf,start,length,token);if(token!==job)return;$('ssChordEdit').value=chords.map(chordLabel).join(' ');log('Detected progression: '+$('ssChordEdit').value);buildReport();runProgressions();}catch(e){log('Chord sequence: '+e.message);}status('Extracting harmonic features…');const a=await features(buf,start,Math.min(length,60),token);if(token!==job)return;
  reportAudio={...a,duration:buf.duration};buildReport();showReferences(a);log('Rendered '+$('ssReferenceResults').querySelectorAll('.suggestion-item').length+' reference suggestions.');status('Tracking the melody…');try{const notes=await melodyTrack(buf,start,Math.min(length,30),token);if(token!==job)return;reportNotes=notes;melodyUI(notes);buildReport();log('Stable melody events: '+notes.length);}catch(e){log('Melody extraction: '+e.message);}
