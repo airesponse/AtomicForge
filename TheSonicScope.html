@@ -307,7 +307,7 @@
 <audio id="ssAudio" controls style="width:100%" hidden></audio>
 <div class="controls-row">
 <label>Start (seconds) <input id="ssStart" type="number" min="0" value="0" style="width:75px"></label>
-<label>Length <select id="ssLength"><option>10</option><option>20</option><option selected>30</option><option>60</option></select> s</label>
+<label>Length <select id="ssLength"><option>10</option><option>20</option><option>30</option><option>60</option><option selected value="180">Up to 3 minutes</option></select> s</label>
 </div>
 <div class="controls-row">
 <label for="ssStyle">Search catalogue</label>
@@ -320,10 +320,10 @@
 <span id="ssRefCount">0 local songs</span>
 <button class="btn btn-secondary" id="ssClear">Clear references</button>
 </div>
-<div class="controls-row"><button class="btn" id="ssRun" disabled>Find similar songs · v4</button><button class="btn btn-secondary" id="ssCancel" disabled>Cancel</button></div>
+<div class="controls-row"><button class="btn" id="ssRun" disabled>Analyze & find similar songs · v5</button><button class="btn btn-secondary" id="ssCancel" disabled>Cancel</button></div>
 <p id="ssStatus" role="status" aria-live="polite"></p>
-<div id="ssFeatures" class="metrics-grid"></div>
-<div class="progression-box"><h3>Detected chord progression</h3><label>Chord analysis window <select id="ssChordWindow"><option value="1">1 second</option><option value="2" selected>2 seconds</option><option value="4">4 seconds</option></select></label><p>Correct the detected chords if needed, or enter a progression directly (e.g. E B C#m A). This search works even if audio decoding fails.</p><input id="ssChordEdit" style="width:100%;padding:10px;font-size:16px" placeholder="Chord progression"><div class="controls-row"><button class="btn" id="ssChordSearch">Search by chord progression</button></div></div><div id="ssChordResults"></div><div id="ssCorpusResults"></div><div id="ssMelody"></div><div id="ssResults"></div><div id="ssReferenceResults"></div><div class="controls-row"><button id="ssTest" class="btn btn-secondary">Run built-in audio test</button><button id="ssDiag" class="btn btn-secondary">Copy diagnostic report</button></div><pre id="ssLog" style="white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font-size:.8rem"></pre>
+<div id="ssFeatures" class="metrics-grid"></div><div id="ssMusicReport"></div><div class="progression-box"><h3>Deeper AI musical analysis (optional)</h3><p>For the full ChatGPT-style analysis, copy the generated prompt, open ChatGPT and attach the original audio. No API key or audio upload from Sonic Scope is required.</p><div class="controls-row"><button class="btn btn-secondary" id="ssCopyReport">Copy analysis prompt</button><a class="btn btn-secondary" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT</a></div><p id="ssReportStatus" role="status"></p><textarea id="ssReportText" hidden style="width:100%;min-height:120px"></textarea></div>
+<div class="progression-box"><h3>Detected chord progression</h3><label>Chord analysis window <select id="ssChordWindow"><option value="1">1 second</option><option value="2">2 seconds</option><option value="4" selected>4 seconds</option></select></label><p>Correct the detected chords if needed, or enter a progression directly (e.g. E B C#m A). This search works even if audio decoding fails.</p><input id="ssChordEdit" style="width:100%;padding:10px;font-size:16px" placeholder="Chord progression"><div class="controls-row"><button class="btn" id="ssChordSearch">Search by chord progression</button></div></div><div id="ssChordResults"></div><div id="ssCorpusResults"></div><div id="ssMelody"></div><div id="ssResults"></div><div id="ssReferenceResults"></div><div class="controls-row"><button id="ssTest" class="btn btn-secondary">Run built-in audio test</button><button id="ssDiag" class="btn btn-secondary">Copy diagnostic report</button></div><pre id="ssLog" style="white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font-size:.8rem"></pre>
 <p style="color:var(--muted);font-size:.85rem">Matches are ranked by musical features, not proof of copying or exact riff identity. Chord matches use approximate curated sections and McGill Billboard annotations (via corpusmusic/bb-cluster, GPL-3.0 repository; original annotations CC0). They are separate from melody and direct audio matches. Online preview availability and browser access vary. Your uploaded audio is not sent to the catalogue. A local reference collection works without online search.</p>
 <label><input type="checkbox" id="ssOnline"> Attempt online preview comparisons (experimental)</label>
 </section>
@@ -830,7 +830,7 @@ async function runProgressions(){
  const data=curatedProgressions.map(([title,artist,chords])=>({title,artist,seq:collapse(chords.split(' ').map(parseChord)),source:'Approximate curated section'}));renderProgressions(query,data,local,'Chord progression matches — built-in');
  remote.textContent='Loading expanded McGill Billboard catalogue…';try{const db=await corpus();if(version!==sequenceGeneration)return;renderProgressions(query,db,remote,'Chord progression matches — McGill Billboard');}catch(e){if(version===sequenceGeneration)remote.textContent='Expanded catalogue unavailable: '+e.message+'. Built-in matches remain available.';}
 }
-$('ssChordSearch').onclick=()=>{runProgressions();};
+$('ssChordSearch').onclick=()=>{buildReport();runProgressions();};
 async function detectChordSequence(buf,start,length,token){
  const sr=buf.sampleRate,step=Math.max(1,Math.round(sr/22050)),outRate=sr/step,first=Math.floor(start*sr),size=Math.floor(Math.min(buf.length-first,length*sr)/step),x=new Float32Array(Math.max(0,size)),channels=Array.from({length:buf.numberOfChannels},(_,i)=>buf.getChannelData(i));
  for(let i=0;i<x.length;i++){let v=0;for(const c of channels)for(let k=0;k<step;k++)v+=c[first+i*step+k];x[i]=v/(channels.length*step);}
@@ -839,6 +839,70 @@ async function detectChordSequence(buf,start,length,token){
  return chordSequence(frames,Number($('ssChordWindow').value));
 }
 
+function mainPattern(chords){
+ const counts=new Map();
+ for(let i=0;i+4<=chords.length;i++){const p=chords.slice(i,i+4);if(new Set(p.map(c=>c.r)).size<3)continue;const key=p.map(c=>c.r+':'+c.q).join(',');const old=counts.get(key);if(old)old.count++;else counts.set(key,{p,count:1,first:i});}
+ const ranked=[...counts.values()].sort((a,b)=>b.count-a.count||a.first-b.first);
+ return ranked.length?ranked[0]:{p:chords.slice(0,4),count:chords.length?1:0,first:0};
+}
+function inferKey(chords,profile){
+ const scaleMaj=[0,2,4,5,7,9,11],scaleMin=[0,2,3,5,7,8,10],qMaj=[0,1,1,0,0,1,1],qMin=[1,1,0,1,1,0,0],p=mainPattern(chords).p;
+ let best=null;
+ for(let r=0;r<12;r++)for(const minor of [false,true]){const scale=minor?scaleMin:scaleMaj,quality=minor?qMin:qMaj;let score=0;
+ for(const c of p){const d=(c.r-r+12)%12,i=scale.indexOf(d);score+=i<0?-1:quality[i]===c.q?2:.6;}
+ if(p[0]?.r===r&&p[0]?.q===Number(minor))score+=2;
+ if(profile)for(let k=0;k<12;k++)score+=profile[k]*(scale.includes((k-r+12)%12)?.7:-.7);
+ if(!best||score>best.score)best={r,minor,score};}
+ return chords.length?best:null;
+}
+function roman(c,k){const labels=['I','♭II','II','♭III','III','IV','♭V','V','♭VI','VI','♭VII','VII'];const r=labels[(c.r-k.r+12)%12];return c.q?r.toLowerCase():r;}
+let reportAudio=null,reportNotes=[],reportMatches=[],reportExtra=[];
+const styleGroups={
+ 'rock guitar':[['John Mayer','Edge of Desire','Layered melodic guitar and expressive dynamics'],['Mark Knopfler','What It Is','Clean guitar phrasing and melodic fills'],['Eric Johnson','Manhattan','Instrumental melodic guitar and extended harmonic colours'],['Andy Timmons','Cry for You','Sustained melodic lead guitar'],['Pink Floyd','Coming Back to Life','Atmospheric guitar and spacious phrasing'],['John Mayer','Wild Blue','Clean guitar groove and understated lead work']],
+ 'blues guitar':[['John Mayer','Gravity','Slow blues-inflected melodic phrasing'],['B.B. King','The Thrill Is Gone','Expressive minor blues phrasing'],['Stevie Ray Vaughan','Lenny','Clean guitar and lyrical chord embellishments']],
+ 'jazz guitar':[['Pat Metheny','Bright Size Life','Melodic jazz guitar and open harmonic colours'],['Wes Montgomery','Road Song','Lyrical guitar phrasing and swing'],['George Benson','Breezin’','Melodic instrumental guitar']],
+ 'metal guitar':[['Metallica','Nothing Else Matters','Arpeggiated guitar and dynamic contrast'],['Joe Satriani','Always with Me, Always with You','Melodic instrumental electric guitar']],
+ 'indie rock':[['Radiohead','High and Dry','Melodic guitar-based arrangement'],['The Smiths','This Charming Man','Interlocking clean guitar lines']],
+ 'pop':[['John Mayer','Waiting on the World to Change','Melodic pop guitar groove'],['Ed Sheeran','Photograph','Repeating pop harmony and melodic development']],
+ 'funk':[['Stevie Wonder','Superstition','Syncopated instrumental groove'],['Vulfpeck','Dean Town','Rhythmic instrumental phrasing']],
+ 'country guitar':[['Brad Paisley','Mud on the Tires','Melodic country guitar'],['Mark Knopfler','Going Home','Lyrical guitar-led instrumental']],
+ 'soul':[['Bill Withers','Lovely Day','Warm harmonic groove'],['Al Green','Let's Stay Together','Soulful melodic phrasing']]
+};
+function listen(title,artist){const a=node('a','Listen ↗');a.href='https://www.youtube.com/results?search_query='+encodeURIComponent(artist+' '+title);a.target='_blank';a.rel='noopener noreferrer';a.style.color='var(--accent)';return a;}
+function reportCard(box,label,value){const d=node('div');d.className='metric-card';const a=node('div',label);a.className='metric-label';const b=node('div',value);b.className='metric-value';b.style.fontSize='1rem';d.append(a,b);box.append(d);}
+function reportQuery(){return collapse($('ssChordEdit').value.trim().split(/[\s,|–]+/).map(parseChord).filter(Boolean));}
+function reportRank(query){
+ const p=mainPattern(query).p;if(p.length<3)return [];
+ return curatedProgressions.map(([title,artist,chords])=>({title,artist,seq:collapse(chords.split(' ').map(parseChord))})).filter(x=>x.seq.length>=3).map(x=>{
+ let best={fit:0,roots:0,qualities:0,ref:[],rotation:0,shift:0};
+ // Compare complete three/four-chord phrases; permit cyclic rotations of a loop.
+ for(let rotation=0;rotation<p.length;rotation++){const phrase=p.slice(rotation).concat(p.slice(0,rotation));for(let j=0;j+phrase.length<=x.seq.length;j++){const ref=x.seq.slice(j,j+phrase.length);const shift=(phrase[0].r-ref[0].r+12)%12;let roots=0,qualities=0;for(let i=0;i<phrase.length;i++){if((ref[i].r+shift)%12===phrase[i].r){roots++;if(ref[i].q===phrase[i].q)qualities++;}}const fit=(roots*.65+qualities*.35)/phrase.length;if(fit>best.fit||(fit===best.fit&&rotation<best.rotation)){best={fit,roots,qualities,ref,rotation,shift};}}}
+ return {...x,...best};}).filter(x=>x.roots>=3).sort((a,b)=>b.fit-a.fit||a.rotation-b.rotation||Number(a.shift!==0)-Number(b.shift!==0)||a.title.localeCompare(b.title));
+}
+function buildReport(){
+ const box=$('ssMusicReport'),query=reportQuery();box.replaceChildren();if(!query.length&&!reportAudio)return;
+ const p=mainPattern(query),key=inferKey(query,reportAudio?.chroma),metrics=node('div');metrics.className='metrics-grid';
+ box.append(node('h2','Musical analysis'),metrics);
+ if(reportAudio){reportCard(metrics,'Recording',reportAudio.duration.toFixed(1)+' s');reportCard(metrics,'Estimated tempo',reportAudio.bpm?Math.round(reportAudio.bpm)+' BPM (approx.)':'Uncertain');}
+ reportCard(metrics,'Likely key',key?pitchNames[key.r]+(key.minor?' minor':' major'):'Uncertain');
+ reportCard(metrics,'Principal progression',p.p.length?p.p.map(chordLabel).join(' – '):'Uncertain');
+ reportCard(metrics,'Roman numerals',key?p.p.map(c=>roman(c,key)).join(' – '):'Uncertain');
+ reportCard(metrics,'Harmonic character',key?(key.minor?'Minor-key harmony':'Major-key harmony'):'Uncertain');
+ reportCard(metrics,'Repeated chord pattern',p.count>1?p.count+' occurrences detected':'Not confirmed');
+ if(reportNotes.length)reportCard(metrics,'Stable pitch events',String(reportNotes.length));
+ box.append(node('p','The chord and key estimates are approximate; extensions, exact melody and song sections may need musical review.'));
+ const ranked=reportRank(query);reportMatches=ranked.slice(0,12);box.append(node('h2','Similar songs'),node('p','Ranked by chord order and major/minor quality; this is not an audio or melody match.'));
+ for(const r of reportMatches){const card=node('div');card.className='suggestion-item';const t=node('div',r.title+' — '+r.artist);t.className='suggestion-title';const full=r.roots===p.p.length&&r.qualities===p.p.length;const why=full?(r.rotation?'Same chord cycle with a different starting point':r.shift?'Same progression transposed to a different key':'Same principal progression and key'):'Related chord movement: '+r.roots+' matching roots and '+r.qualities+' matching chord qualities';
+ card.append(t,node('p',why+'. Reference: '+r.ref.map(chordLabel).join(' – ')),listen(r.title,r.artist));box.append(card);}
+ if(!ranked.length)box.append(node('p','No reliable chord-sequence match in the built-in catalogue. See expanded catalogue or correct the progression below.'));
+ reportExtra=styleGroups[$('ssStyle').value]||styleGroups['rock guitar'];box.append(node('h2','Additional stylistic references'),node('p','Listening ideas based on the selected style, not verified audio similarity.'));
+ for(const [artist,title,why] of reportExtra){const card=node('div');card.className='suggestion-item';const t=node('div',title+' — '+artist);t.className='suggestion-title';card.append(t,node('p',why),listen(title,artist));box.append(card);}
+ const ptext=p.p.map(chordLabel).join(' – '),rtext=key?p.p.map(c=>roman(c,key)).join(' – '):'uncertain';
+ $('ssReportText').value='Analyze my original recording (I will attach the audio). Local estimates: '+(reportAudio?'duration '+reportAudio.duration.toFixed(1)+' seconds; tempo '+(reportAudio.bpm?Math.round(reportAudio.bpm)+' BPM':'uncertain')+'; ':'')+'key '+(key?pitchNames[key.r]+(key.minor?' minor':' major'):'uncertain')+'; principal progression '+ptext+' ('+rtext+'); detected chord sequence '+query.map(chordLabel).join(' ')+'; estimated melody notes '+reportNotes.slice(0,80).map(n=>pitchNames[n.midi%12]+(Math.floor(n.midi/12)-1)).join(' ')+'. Independently verify or correct the analysis from the attached recording. Give me a musical analysis table with key, BPM, chords, roman numerals, melodic/rhythmic phrasing, tonal character and structure. List at least 12 real songs with artist, specific musical similarities and listening links, separating chord matches from melody and subjective stylistic references. Explain uncertainties. Do not claim audio-to-audio comparisons unless actually performed.';
+}
+$('ssCopyReport').onclick=async()=>{try{await navigator.clipboard.writeText($('ssReportText').value);$('ssReportStatus').textContent='Copied. Open ChatGPT, paste the prompt, and attach your original audio.';}catch(e){$('ssReportText').hidden=false;$('ssReportText').select();$('ssReportStatus').textContent='Select and copy the prompt manually.';}};
+$('ssStyle').addEventListener('change',buildReport);
+
 function catalogue(query){
  return new Promise((resolve,reject)=>{const name='ssCatalog'+Date.now()+Math.floor(Math.random()*10000),s=document.createElement('script');let timer;const end=(err,data)=>{clearTimeout(timer);s.remove();delete window[name];err?reject(err):resolve(data);};window[name]=d=>end(null,d.results||[]);s.onerror=()=>end(Error('Catalogue unavailable'));timer=setTimeout(()=>end(Error('Catalogue timed out')),12000);s.src='https://itunes.apple.com/search?country=CA&media=music&entity=song&limit=35&term='+encodeURIComponent(query)+'&callback='+name;document.head.append(s);});
 }
@@ -846,15 +910,15 @@ function node(tag,text){const n=document.createElement(tag);if(text!==undefined)
 function show(results){const box=$('ssResults');box.replaceChildren();for(const r of results.sort((a,b)=>b.score-a.score).slice(0,20)){const card=node('div');card.className='suggestion-item';const title=node('div',r.title+' — '+r.score+'/100');title.className='suggestion-title';card.append(title,node('p',r.source+' · Harmonic profile '+Math.round(r.harmonic*100)+'% · Tone '+Math.round(r.tone*100)+'% · Longest pitch-movement pattern '+r.motif+' intervals'+(r.tempo===null?'':' · Tempo similarity '+Math.round(r.tempo*100)+'%')));if(r.preview){const audio=node('audio');audio.controls=true;audio.preload='none';audio.src=r.preview;audio.style.width='100%';card.append(audio);}if(r.link){const link=node('a','Open in Apple Music');link.href=r.link;link.target='_blank';link.rel='noopener noreferrer';link.style.color='var(--accent)';card.append(link);}box.append(card);}}
 $('ssRun').onclick=async()=>{
  if(!file)return;const token=++job,source=file,local=refs.slice(),online=$('ssOnline').checked,query=$('ssQuery').value.trim()||$('ssStyle').value;
- $('ssRun').disabled=true;$('ssCancel').disabled=false;$('ssResults').replaceChildren();$('ssReferenceResults').replaceChildren();$('ssFeatures').replaceChildren();$('ssLog').textContent='Sonic Scope v4\n';$('ssMelody').replaceChildren();log('File: '+source.name+' · '+source.size+' bytes');status('Decoding your recording…');
+ $('ssRun').disabled=true;$('ssCancel').disabled=false;$('ssResults').replaceChildren();$('ssReferenceResults').replaceChildren();$('ssFeatures').replaceChildren();$('ssLog').textContent='Sonic Scope v5\n';$('ssMelody').replaceChildren();log('File: '+source.name+' · '+source.size+' bytes');reportAudio=null;reportNotes=[];$('ssMusicReport').replaceChildren();$('ssChordEdit').value='';$('ssReportText').value='';$('ssChordResults').replaceChildren();$('ssCorpusResults').replaceChildren();sequenceGeneration++;status('Decoding your recording…');
  let results=[],failed=0,total=0; const errors={};
- try{const buf=await decode(await source.arrayBuffer());const start=Math.max(0,Number($('ssStart').value)||0),length=Number($('ssLength').value);log('Decoded: '+buf.duration.toFixed(2)+' s · '+buf.sampleRate+' Hz · '+buf.numberOfChannels+' channels');if(start>=buf.duration)throw Error('Start time is outside the recording.');status('Detecting chord sequence…');try{const chords=await detectChordSequence(buf,start,length,token);if(token!==job)return;$('ssChordEdit').value=chords.map(chordLabel).join(' ');log('Detected progression: '+$('ssChordEdit').value);runProgressions();}catch(e){log('Chord sequence: '+e.message);}status('Extracting harmonic features…');const a=await features(buf,start,length,token);if(token!==job)return;
- showReferences(a);log('Rendered '+$('ssReferenceResults').querySelectorAll('.suggestion-item').length+' reference suggestions.');status('Tracking the melody…');try{const notes=await melodyTrack(buf,start,Math.min(length,30),token);if(token!==job)return;melodyUI(notes);log('Stable melody events: '+notes.length);}catch(e){log('Melody extraction: '+e.message);}
+ try{const buf=await decode(await source.arrayBuffer());const start=Math.max(0,Number($('ssStart').value)||0),length=Number($('ssLength').value);log('Decoded: '+buf.duration.toFixed(2)+' s · '+buf.sampleRate+' Hz · '+buf.numberOfChannels+' channels');if(start>=buf.duration)throw Error('Start time is outside the recording.');status('Detecting chord sequence…');try{const chords=await detectChordSequence(buf,start,length,token);if(token!==job)return;$('ssChordEdit').value=chords.map(chordLabel).join(' ');log('Detected progression: '+$('ssChordEdit').value);buildReport();runProgressions();}catch(e){log('Chord sequence: '+e.message);}status('Extracting harmonic features…');const a=await features(buf,start,Math.min(length,60),token);if(token!==job)return;
+ reportAudio={...a,duration:buf.duration};buildReport();showReferences(a);log('Rendered '+$('ssReferenceResults').querySelectorAll('.suggestion-item').length+' reference suggestions.');status('Tracking the melody…');try{const notes=await melodyTrack(buf,start,Math.min(length,30),token);if(token!==job)return;reportNotes=notes;melodyUI(notes);buildReport();log('Stable melody events: '+notes.length);}catch(e){log('Melody extraction: '+e.message);}
  const summary=node('div','Estimated tempo: '+(a.bpm?Math.round(a.bpm)+' BPM':'uncertain')+' · '+a.seq.length+' detected pitch changes');summary.className='metric-card';$('ssFeatures').append(summary);
  let candidates=local.map(f=>({title:f.name,source:'Local reference',file:f}));let catalogError='';
  if(online){status('Searching catalogue…');try{let items=[];try{const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),8000);try{const res=await fetch('https://itunes.apple.com/search?country=CA&media=music&entity=song&limit=35&term='+encodeURIComponent(query),{signal:ctl.signal});if(!res.ok)throw Error('Catalogue HTTP '+res.status);items=(await res.json()).results||[];}finally{clearTimeout(timer);}}catch(e){items=await catalogue(query);}const seen=new Set();for(const t of items){if(!t.previewUrl||seen.has(t.trackId))continue;seen.add(t.trackId);candidates.push({title:t.trackName+' — '+t.artistName,source:'Catalogue preview',preview:t.previewUrl,link:t.trackViewUrl});}}catch(e){catalogError=e.message;}}
  for(const c of candidates){if(token!==job)return;total++;status('Comparing '+total+' of '+candidates.length+' · '+results.length+' scored');try{let bytes;if(c.file)bytes=await c.file.arrayBuffer();else{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);try{const response=await fetch(c.preview,{signal:controller.signal});if(!response.ok)throw Error('Preview unavailable');bytes=await response.arrayBuffer();}finally{clearTimeout(timer);}}const b=await decode(bytes);let match=null;const span=Math.min(length,20,b.duration);for(const offset of [...new Set([0,Math.max(0,(b.duration-span)/2),Math.max(0,b.duration-span)])]){const x=compare(a,await features(b,offset,span,token));if(!match||x.score>match.score)match=x;}if(token!==job)return;results.push({...c,...match});show(results);}catch(e){failed++;const reason=e.message||e.name||'Unknown';errors[reason]=(errors[reason]||0)+1;}}
- if(token===job)status('Audio comparisons: '+results.length+' scored / '+candidates.length+' candidates. '+failed+' unavailable. '+catalogError+(failed?' Errors: '+Object.entries(errors).map(([k,v])=>k+' ('+v+')').join('; '):'')+' Musical reference suggestions are shown below independently.');
+ if(token===job)status('Musical report ready. Direct audio comparisons: '+results.length+' scored / '+candidates.length+' candidates. '+failed+' unavailable. '+catalogError+(failed?' Errors: '+Object.entries(errors).map(([k,v])=>k+' ('+v+')').join('; '):'')+' Musical reference suggestions are shown below independently.');
  }catch(e){if(token===job){log(String(e.stack||e));status(e.message||'Unable to analyze the recording.');}}finally{if(token===job){$('ssRun').disabled=!file;$('ssCancel').disabled=true;}}
 };
 })();
