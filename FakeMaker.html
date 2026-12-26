@@ -130,7 +130,6 @@ input.wave-swatch{position:absolute;right:5px;top:50%;transform:translateY(-50%)
     <label class="f">Song title<input id="inTitle" type="text" placeholder="I Don’t Mind"></label></div>
     <div class="row"><label class="f">Performance link<input id="songLink" type="url" placeholder="YouTube, Internet Archive, or an audio URL"></label>
     <button class="primary" id="lookupButton">Find fake sheet</button></div>
-    <label class="f">YouTube Data API key (optional, for YouTube video results)<input id="youtubeKey" type="password" autocomplete="off" placeholder="Session only"></label>
     <p id="lookupMessage" class="hint" role="status" aria-live="polite"></p><div id="songChoices"></div><a id="openPerformance" class="hint" target="_blank" rel="noopener noreferrer" hidden>Open performance in another tab ↗</a>
   </form>
   <section class="card" id="sourceChart" hidden>
@@ -1099,18 +1098,12 @@ async function videoSearch(title,artist,id){
       if(info?.mime?.startsWith('video/'))add(page.title.replace(/^File:/,'').replace(/_/g,' '),info.descriptionurl,'Commons');
     }
   })());
-  const key=$('#youtubeKey').value.trim();
-  if(key)jobs.push((async()=>{
-    const params=new URLSearchParams({part:'snippet',type:'video',videoEmbeddable:'true',maxResults:'15',q:query,key});
-    const data=await (await request('https://www.googleapis.com/youtube/v3/search?'+params)).json();
-    for(const v of data.items||[])if(v.id?.videoId)add(v.snippet.title,'https://www.youtube.com/watch?v='+encodeURIComponent(v.id.videoId),'YouTube',v.snippet.thumbnails?.default?.url);
-  })());
   for(const result of await Promise.allSettled(jobs))if(result.status==='rejected')errors.push(result.reason);
   if(id!==searchId)return;
   message.textContent=(count?count+' video options found. ':'No video results returned. ')+
     'Open a performance to review it. To analyze, choose a local recording you have permission to use'+
     (mobileCapture()?' on iOS.': ' or share its browser tab with audio.')+
-    (errors.length?' A search provider was unavailable.':'')+(!key?' Add a YouTube API key for individual YouTube results.':'');
+    (errors.length?' A search provider was unavailable.':'');
 }
 findForm.onsubmit=e=>{e.preventDefault();safeLookup(async()=>{
   const id=++searchId;choices.replaceChildren();chart.hidden=true;$('#results').style.display='none';

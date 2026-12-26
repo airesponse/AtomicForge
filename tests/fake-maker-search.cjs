@@ -18,8 +18,8 @@ vm.createContext(ctx);vm.runInContext(source,ctx);
 $('\x23youtubeKey').value='test-key';
 (async()=>{
  await ctx.videoSearch('Song','Artist',1);
- assert.equal($('\x23songChoices').children.length,2);
- assert.match($('\x23lookupMessage').textContent,/2 video options/);
+ assert.equal($('\x23songChoices').children.length,1);
+ assert.match($('\x23lookupMessage').textContent,/1 video options/);
  assert.match($('\x23lookupMessage').textContent,/unavailable/);
  console.log('Video search and provider fallback passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
