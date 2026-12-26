@@ -109,6 +109,19 @@ input.wave-swatch{position:absolute;right:5px;top:50%;transform:translateY(-50%)
 .video-result{display:flex;gap:12px;align-items:center;padding:10px;margin:8px 0;border:1px solid var(--line);border-radius:10px}
 .video-result img{width:100px;aspect-ratio:16/9;object-fit:cover;border-radius:6px}
 .video-result strong{overflow-wrap:anywhere}
+#videoGuide{max-width:min(620px,94vw);max-height:88vh;overflow:auto;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:18px;padding:22px}
+#videoGuide::backdrop{background:#000a}
+.guide-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.guide-head h2{margin:0}
+.guide-tabs{display:flex;gap:8px;margin:14px 0}
+.guide-tabs button[aria-pressed="true"]{border-color:var(--ember);color:var(--ember2)}
+.guide-mock{border:1px solid #594638;border-radius:12px;background:#100e0c;padding:12px;margin:10px 0}
+.guide-mock .bar{background:#30261e;color:#eacaa5;padding:6px 10px;border-radius:6px;font-size:12px}
+.guide-mock .mock-field{border:1px solid #584332;padding:7px 10px;border-radius:6px;margin:7px 0;color:#e7d8c8}
+.guide-mock .mock-action{display:inline-block;background:#673614;border:1px solid #fa9141;color:#fff0d9;border-radius:6px;padding:5px 9px;font-size:13px}
+.guide-mock .mock-video{height:65px;border-radius:6px;background:linear-gradient(120deg,#442719,#8c4d24,#28201b);display:grid;place-items:center;font-size:24px;margin:8px 0}
+.guide-caption{font-size:11px;color:var(--mute);margin-top:6px}
+#videoGuide ol{padding-left:23px}#videoGuide li{margin:9px 0}
 </style>
   <link rel="icon" type="image/png" sizes="32x32" href="atomic-forge-favicon.png">
   <link rel="apple-touch-icon" sizes="180x180" href="atomic-forge-apple-touch-icon.png">
@@ -130,6 +143,7 @@ input.wave-swatch{position:absolute;right:5px;top:50%;transform:translateY(-50%)
     <label class="f">Song title<input id="inTitle" type="text" placeholder="I Don’t Mind"></label></div>
     <div class="row"><label class="f">Performance link<input id="songLink" type="url" placeholder="YouTube, Internet Archive, or an audio URL"></label>
     <button class="primary" id="lookupButton">Find fake sheet</button></div>
+    <button type="button" class="small" id="videoHelp" aria-haspopup="dialog" title="How to use a video preview">How to use video previews ?</button>
     <p id="lookupMessage" class="hint" role="status" aria-live="polite"></p><div id="songChoices"></div><a id="openPerformance" class="hint" target="_blank" rel="noopener noreferrer" hidden>Open performance in another tab ↗</a>
   </form>
   <section class="card" id="sourceChart" hidden>
@@ -1525,6 +1539,39 @@ function makePdf(){
       picker.addEventListener('waveposition', () => draw(reducedMotion.matches ? 0 : performance.now()));
       let width=0,height=0,frame=0;function draw(time){if(!width||!height)return;ctx.clearRect(0,0,width,height);ctx.beginPath();ctx.lineWidth=2;ctx.strokeStyle = picker.value;const centerY=height/2,phase=time*.003,amplitude=3+(Math.max(3,height*.44)-3)*(picker.waveDepth||0);for(let x=0;x<width;x++){const y=centerY+Math.sin(x*.01+phase)*amplitude;if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.stroke()}function animate(time){draw(time);frame=requestAnimationFrame(animate)}function resize(){const rect=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1;width=rect.width;height=rect.height;canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw(reducedMotion.matches?0:performance.now())}function motionChange(){cancelAnimationFrame(frame);frame=0;draw(reducedMotion.matches?0:performance.now());if(!reducedMotion.matches)frame=requestAnimationFrame(animate)}window.addEventListener('resize',resize);if(reducedMotion.addEventListener)reducedMotion.addEventListener('change',motionChange);else reducedMotion.addListener(motionChange);resize();if(!reducedMotion.matches)frame=requestAnimationFrame(animate)})();
 
+</script>
+<dialog id="videoGuide" aria-labelledby="videoGuideTitle">
+  <div class="guide-head"><h2 id="videoGuideTitle">Make a fake from a video</h2><button type="button" id="closeVideoGuide" aria-label="Close guide">Close</button></div>
+  <p class="hint">Choose a performance, then give Fake Maker audio it can analyze. The pictures below are illustrative mockups.</p>
+  <div class="guide-tabs"><button type="button" data-guide="mac" aria-pressed="true">Mac / desktop</button><button type="button" data-guide="ios" aria-pressed="false">iPhone / iPad</button></div>
+  <div class="guide-mock" aria-label="Mockup of song search and video preview">
+    <div class="bar">Atomic Forge · Fake Maker</div>
+    <div class="mock-field">Performer · Artist name</div><div class="mock-field">Song title · Song name</div>
+    <span class="mock-action">Find fake sheet</span>
+    <div class="mock-video" aria-hidden="true">▶</div><div class="bar">Open video ↗</div>
+    <div class="guide-caption">1. Search and open a performance to preview it.</div>
+  </div>
+  <div class="guide-mock" id="captureMock"></div>
+  <ol id="guideSteps"></ol>
+  <p class="hint">Use a recording you have permission to analyze. A video preview alone does not send audio to Fake Maker.</p>
+</dialog>
+<script>
+(()=>{
+ const dialog=document.getElementById('videoGuide'),help=document.getElementById('videoHelp');
+ const steps={
+  mac:['Enter the artist and song, then select Find fake sheet.','Open a result in another tab and preview the performance.','Return to Fake Maker and select Capture tab audio. In the browser sharing picker, choose the performance tab and enable tab audio if available.','Play the song from the beginning. When it ends, select Stop and build sheet.','Review the estimated chords and structure. If your browser cannot share tab audio, choose a local audio file instead.'],
+  ios:['Enter the artist and song, then select Find fake sheet.','Open a result and preview the performance.','Obtain an audio or video file you have permission to use and save it in Files. Browser tab capture is unavailable on iPhone and iPad.','Return to Fake Maker, select Choose audio or video, and pick the file from Files.','Select Forge the fake sheet and review the estimated chords and structure.']
+ };
+ function show(platform){
+  document.querySelectorAll('[data-guide]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.guide===platform)));
+  const mock=document.getElementById('captureMock');
+  mock.innerHTML=platform==='mac'?'<div class="bar">Fake Maker · Analyze a recording</div><span class="mock-action">Capture tab audio</span><div class="mock-field">Browser picker · Performance tab · ☑ Share audio</div><span class="mock-action">Stop and build sheet</span><div class="guide-caption">2. Share the tab audio, then stop after playback.</div>':'<div class="bar">Fake Maker · Analyze a recording</div><span class="mock-action">Choose audio or video</span><div class="mock-field">Files · Select your saved recording</div><span class="mock-action">Forge the fake sheet</span><div class="guide-caption">2. Select a local recording, then forge the sheet.</div>';
+  document.getElementById('guideSteps').replaceChildren(...steps[platform].map(t=>{const li=document.createElement('li');li.textContent=t;return li}));
+ }
+ help.onclick=()=>{show(/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)?'ios':'mac');dialog.showModal()};
+ document.getElementById('closeVideoGuide').onclick=()=>dialog.close();
+ document.querySelectorAll('[data-guide]').forEach(b=>b.onclick=()=>show(b.dataset.guide));
+})();
 </script>
 </body>
 </html>
