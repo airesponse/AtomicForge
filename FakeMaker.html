@@ -106,6 +106,9 @@ input.wave-swatch{position:absolute;right:5px;top:50%;transform:translateY(-50%)
 #songChoices{display:flex;flex-wrap:wrap;gap:6px;max-height:220px;overflow:auto}#lookupMessage:empty{display:none}.rec-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.rec-head h2,#chartHeading{margin:0}
 #chartBody{width:100%;min-height:14rem;font:15px/1.65 monospace;resize:vertical}#chartPrint{display:none}
 @media print{body:has(#sourceChart:not([hidden])) .wrap>*:not(#sourceChart),#sourceChart button,#sourceChart label{display:none!important}#sourceChart{background:white;color:black;border:0}#sourceChart .hint,#sourceChart a{color:#444}#chartPrint{display:block;white-space:pre-wrap;font:11pt/1.4 monospace}.wrap{padding:0}}
+.video-result{display:flex;gap:12px;align-items:center;padding:10px;margin:8px 0;border:1px solid var(--line);border-radius:10px}
+.video-result img{width:100px;aspect-ratio:16/9;object-fit:cover;border-radius:6px}
+.video-result strong{overflow-wrap:anywhere}
 </style>
   <link rel="icon" type="image/png" sizes="32x32" href="atomic-forge-favicon.png">
   <link rel="apple-touch-icon" sizes="180x180" href="atomic-forge-apple-touch-icon.png">
@@ -127,6 +130,7 @@ input.wave-swatch{position:absolute;right:5px;top:50%;transform:translateY(-50%)
     <label class="f">Song title<input id="inTitle" type="text" placeholder="I Don’t Mind"></label></div>
     <div class="row"><label class="f">Performance link<input id="songLink" type="url" placeholder="YouTube, Internet Archive, or an audio URL"></label>
     <button class="primary" id="lookupButton">Find fake sheet</button></div>
+    <label class="f">YouTube Data API key (optional, for YouTube video results)<input id="youtubeKey" type="password" autocomplete="off" placeholder="Session only"></label>
     <p id="lookupMessage" class="hint" role="status" aria-live="polite"></p><div id="songChoices"></div><a id="openPerformance" class="hint" target="_blank" rel="noopener noreferrer" hidden>Open performance in another tab ↗</a>
   </form>
   <section class="card" id="sourceChart" hidden>
@@ -138,11 +142,11 @@ input.wave-swatch{position:absolute;right:5px;top:50%;transform:translateY(-50%)
   </section>
   <div class="card">
     <div class="rec-head"><h2>Analyze a recording</h2><button type="button" class="small" id="tabCapture">Capture tab audio</button></div>
-    <p class="hint">For a video performance, open it in another tab, choose Capture tab audio, and share that tab with audio enabled.</p>
+    <p class="hint">On desktop, share a browser tab with audio enabled. On iPhone and iPad, choose an audio or video file from Files below. Screen sharing depends on browser support.</p>
     <div id="drop" tabindex="0">
       <strong id="dropTitle">Drop an audio file here, or click to choose</strong>
       <small>MP3, WAV, M4A, OGG, FLAC &middot; whatever your browser can decode &middot; best under ~8 minutes</small>
-      <input id="file" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.flac,.opus,.webm" hidden>
+      <input id="file" type="file" accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.flac,.opus,.webm" hidden>
     </div>
     <div class="row">
       <label class="chk"><input type="checkbox" id="chkLyrics"> Transcribe lyrics</label>
@@ -981,9 +985,12 @@ function youtubeLink(u){
   return ['youtu.be','youtube.com','www.youtube.com','m.youtube.com','music.youtube.com','www.youtube-nocookie.com'].includes(u.hostname);
 }
 async function request(url,timeout=15000){
-  const res=await fetch(url,{signal:AbortSignal.timeout(timeout),credentials:'omit'});
-  if(!res.ok)throw Error('Source returned '+res.status);
-  return res;
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
+  try{
+    const res=await fetch(url,{signal:controller.signal,credentials:'omit'});
+    if(!res.ok)throw Error('Source returned '+res.status);
+    return res;
+  }finally{clearTimeout(timer)}
 }
 function fieldsFromTitle(text,author){
   const cleaned=String(text||'').replace(/\s*[([](?:official|live\b|lyrics?\b|audio\b|remaster|HD\b|HQ\b).*?[)\]]/gi,'').replace(/\s*\|\s*official.*$/i,'').trim();
@@ -1060,40 +1067,71 @@ async function safeLookup(fn){
   try{await fn()}catch(err){message.textContent=err.message+' You can also choose a recording below.'}
   finally{lookupBusy=false;$('#lookupButton').disabled=false}
 }
+function videoOption(title,url,source,thumbnail){
+  const card=document.createElement('div');card.className='video-result';
+  if(thumbnail){const img=document.createElement('img');img.src=thumbnail;img.alt='';img.loading='lazy';card.append(img)}
+  const body=document.createElement('div'),label=document.createElement('strong'),link=document.createElement('a');
+  label.textContent=title;link.href=webUrl(url).href;link.target='_blank';link.rel='noopener noreferrer';
+  link.textContent='Open '+source+' video ↗';body.append(label,document.createElement('br'),link);card.append(body);choices.append(card);
+}
+async function videoSearch(title,artist,id){
+  const query=[artist,title].filter(Boolean).join(' ');
+  const open=$('#openPerformance');open.hidden=false;
+  open.href='https://www.youtube.com/results?'+new URLSearchParams({search_query:query});
+  open.textContent='Search YouTube ↗';
+  let count=0;const errors=[];
+  const add=(...args)=>{if(id===searchId){videoOption(...args);count++}};
+  const quote=v=>'"'+v.replace(/["\\]/g,' ')+'"';
+  const q='mediatype:movies AND title:'+quote(title)+(artist?' AND (creator:'+quote(artist)+' OR title:'+quote(artist)+')':'');
+  const jobs=[(async()=>{
+    const params=new URLSearchParams({q,output:'json',rows:'15',fl:'identifier,title,creator'});
+    const data=await (await request('https://archive.org/advancedsearch.php?'+params)).json();
+    for(const d of data.response?.docs||[])if(d.identifier)add([].concat(d.creator||[]).join(', ')+' — '+[].concat(d.title||[]).join(', '),
+      'https://archive.org/details/'+encodeURIComponent(d.identifier),'Archive','https://archive.org/services/img/'+encodeURIComponent(d.identifier));
+  })()];
+  jobs.push((async()=>{
+    const params=new URLSearchParams({action:'query',generator:'search',gsrsearch:query+' filetype:video',
+      gsrnamespace:'6',gsrlimit:'12',prop:'imageinfo',iiprop:'url|mime',format:'json',origin:'*'});
+    const data=await (await request('https://commons.wikimedia.org/w/api.php?'+params)).json();
+    if(data.error)throw Error(data.error.info||'Commons search unavailable');
+    for(const page of Object.values(data.query?.pages||{})){
+      const info=page.imageinfo?.[0];
+      if(info?.mime?.startsWith('video/'))add(page.title.replace(/^File:/,'').replace(/_/g,' '),info.descriptionurl,'Commons');
+    }
+  })());
+  const key=$('#youtubeKey').value.trim();
+  if(key)jobs.push((async()=>{
+    const params=new URLSearchParams({part:'snippet',type:'video',videoEmbeddable:'true',maxResults:'15',q:query,key});
+    const data=await (await request('https://www.googleapis.com/youtube/v3/search?'+params)).json();
+    for(const v of data.items||[])if(v.id?.videoId)add(v.snippet.title,'https://www.youtube.com/watch?v='+encodeURIComponent(v.id.videoId),'YouTube',v.snippet.thumbnails?.default?.url);
+  })());
+  for(const result of await Promise.allSettled(jobs))if(result.status==='rejected')errors.push(result.reason);
+  if(id!==searchId)return;
+  message.textContent=(count?count+' video options found. ':'No video results returned. ')+
+    'Open a performance to review it. To analyze, choose a local recording you have permission to use'+
+    (mobileCapture()?' on iOS.': ' or share its browser tab with audio.')+
+    (errors.length?' A search provider was unavailable.':'')+(!key?' Add a YouTube API key for individual YouTube results.':'');
+}
 findForm.onsubmit=e=>{e.preventDefault();safeLookup(async()=>{
   const id=++searchId;choices.replaceChildren();chart.hidden=true;$('#results').style.display='none';
-  const raw=$('#songLink').value.trim(),u=raw?webUrl(raw):null;
-  let title=$('#inTitle').value.trim(),artist=$('#inArtist').value.trim();
-  const open=$('#openPerformance');open.hidden=!u;if(u)open.href=u.href;
-  if(u&&/\.(mp3|m4a|aac|ogg|oga|flac|wav|webm|mp4)$/i.test(u.pathname)){
-    await startAudio(u.href,title||decodeURIComponent(u.pathname.split('/').pop()),artist,id);return;
-  }
-  if(u&&/^(www\.)?archive\.org$/.test(u.hostname)&&u.pathname.startsWith('/details/')){
-    await archiveTracks(u.pathname.split('/')[2],id,title,artist);return;
-  }
-  if(u&&(!artist||!title)){
-    message.textContent='Reading the performance title…';
-    const found=await linkMetadata(u);title=title||found.title||'';artist=artist||found.artist||'';
-    if(found.media){await startAudio(found.media,title||'Performance',artist,id);return}
-    $('#inTitle').value=title;$('#inArtist').value=artist;
-  }
-  if(!title&&u&&!youtubeLink(u))option('Analyze link as audio',()=>safeLookup(()=>startAudio(u.href,'Performance',artist,id)));
-  if(!title){message.textContent=u?'Enter the song title and performer, or capture this performance using tab audio below.':'Enter a song title or a performance link.';return}
-  message.textContent='Searching the McGill Billboard chord catalog…';
-  if(!catalog)catalog=await (await request('./fake-maker-catalog.json')).json();
-  const matches=chartMatches(catalog,title,artist);
-  if(!matches.length){
-    await archiveSearch(title,artist,id);
-    if(u&&!youtubeLink(u))option('Analyze linked audio',()=>safeLookup(()=>startAudio(u.href,title,artist,id)));
+  const title=$('#inTitle').value.trim(),artist=$('#inArtist').value.trim(),raw=$('#songLink').value.trim();
+  if(raw){
+    const u=webUrl(raw),open=$('#openPerformance');open.hidden=false;open.href=u.href;open.textContent='Open performance ↗';
+    message.textContent='Open the performance to review it. Choose a local audio or video file below, or share a supported desktop tab.';
     return;
   }
-  if(matches.length===1&&normalize(matches[0].title)===normalize(title)&&normalize(matches[0].artist)===normalize(artist))openChart(matches[0]);
-  else{
-    message.textContent=matches.length?'Select the matching catalog arrangement.':'No matching catalog chart. Search for a recording or analyze the performance below.';
-    matches.slice(0,30).forEach(row=>option(row.artist+' — '+row.title,()=>openChart(row)));
-  }
-  option('Search Internet Archive recordings',()=>safeLookup(()=>archiveSearch(title,artist,id)));
-  if(u&&!youtubeLink(u))option('Try link as direct audio',()=>safeLookup(()=>startAudio(u.href,title,artist,id)));
+  if(!title){message.textContent='Enter a song title and optionally a performer.';return}
+  message.textContent='Searching online video sources…';
+  await videoSearch(title,artist,id);
+  try{
+    if(!catalog)catalog=await (await request('./fake-maker-catalog.json')).json();
+    if(id!==searchId)return;
+    const matches=chartMatches(catalog,title,artist);
+    if(matches.length){
+      const heading=document.createElement('h3');heading.textContent='Catalog chord arrangements';choices.append(heading);
+      matches.slice(0,15).forEach(row=>option(row.artist+' — '+row.title,()=>openChart(row)));
+    }
+  }catch{}
 })};
 $('#chartPdf').onclick=()=>{
   if(!chartSong)return;
@@ -1111,32 +1149,44 @@ $('#chartPdf').onclick=()=>{
   doc.save(chartSong.title.replace(/[^\w-]+/g,'-')+'-fake-sheet.pdf');
 };
 window.addEventListener('beforeprint',()=>{$('#chartPrint').textContent=$('#chartBody').value});
-$('#tabCapture').onclick=async()=>{
-  if(recorder?.state==='recording'){recorder.stop();return}
-  if(lookupBusy||analyzing)return;
-  if(!navigator.mediaDevices?.getDisplayMedia||!window.MediaRecorder){message.textContent='Tab audio capture is unavailable here. Use a direct audio link or choose an audio file.';return}
-  let stream;const btn=$('#tabCapture');btn.disabled=true;
-  try{
-    stream=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'browser'},audio:true,selfBrowserSurface:'exclude',systemAudio:'exclude'});
-    const tracks=stream.getAudioTracks();
-    if(!tracks.length)throw Error('No audio was shared. Choose the performance tab and enable Share tab audio.');
-    const rec=new MediaRecorder(new MediaStream(tracks)),chunks=[];
-    const title=$('#inTitle').value.trim(),artist=$('#inArtist').value.trim();
-    const stop=()=>{if(rec.state==='recording')rec.stop()};
-    let timer;
-    rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
-    rec.onstop=async()=>{
-      clearTimeout(timer);stream.getTracks().forEach(t=>t.stop());recorder=null;btn.textContent='Capture tab audio';
-      if(!chunks.length){message.textContent='No audio captured. Try again or choose a file.';return}
-      const file=new File(chunks,'Tab performance',{type:rec.mimeType});
-      installAudio(file,title,artist);message.textContent='Analyzing the captured performance…';await run();
-    };
-    stream.getTracks().forEach(t=>t.addEventListener('ended',stop,{once:true}));
-    rec.start(1000);recorder=rec;timer=setTimeout(stop,14.9*60000);btn.textContent='Stop and build sheet';
-    message.textContent='Play the song in the shared tab. Choose Stop and build sheet when it ends.';
-  }catch(err){stream?.getTracks().forEach(t=>t.stop());message.textContent=err.name==='NotAllowedError'?'Tab capture cancelled.':err.message}
-  finally{btn.disabled=false}
-};
+const mobileCapture=()=>/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const captureButton=$('#tabCapture');
+if(mobileCapture()||!navigator.mediaDevices?.getDisplayMedia||!window.MediaRecorder){
+  captureButton.textContent='Choose audio or video';
+  captureButton.onclick=()=>$('#file').click();
+}else{
+  captureButton.onclick=async()=>{
+    if(recorder?.state==='recording'){recorder.stop();return}
+    if(lookupBusy||analyzing)return;
+    let stream, timer, rec;
+    captureButton.disabled=true;
+    const cleanup=()=>{clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop());recorder=null;captureButton.textContent='Capture tab audio';captureButton.disabled=false};
+    try{
+      stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});
+      const tracks=stream.getAudioTracks();
+      if(!tracks.length)throw Error('No audio was shared. Select a browser tab and enable its audio, or choose a file.');
+      const mime=['audio/webm;codecs=opus','audio/mp4','audio/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+      rec=new MediaRecorder(new MediaStream(tracks),mime?{mimeType:mime}:undefined);
+      const chunks=[],title=$('#inTitle').value.trim(),artist=$('#inArtist').value.trim();
+      const stop=()=>{if(rec.state==='recording')rec.stop()};
+      rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+      let failed=false;
+      rec.onerror=()=>{failed=true;stop();cleanup();showErr('Recording failed. Try selecting a local file.')};
+      rec.onstop=async()=>{
+        cleanup();
+        if(failed)return;
+        if(!chunks.length)return showErr('No audio captured. Try again or choose a file.');
+        installAudio(new File(chunks,'Tab performance',{type:rec.mimeType}),title,artist);
+        message.textContent='Analyzing the captured performance…';await run();
+      };
+      stream.getTracks().forEach(t=>t.addEventListener('ended',stop,{once:true}));
+      rec.start(1000);recorder=rec;timer=setTimeout(stop,14.9*60000);
+      captureButton.textContent='Stop and build sheet';
+      message.textContent='Play the shared tab, then press Stop and build sheet.';
+    }catch(err){cleanup();message.textContent=err.name==='NotAllowedError'?'Sharing cancelled or blocked by browser permissions.':err.message}
+    finally{captureButton.disabled=false}
+  };
+}
 
 /* ---------- file picking ---------- */
 const drop=$('#drop'),fileIn=$('#file');
@@ -1199,7 +1249,9 @@ async function run(){
   initSteps(useLyrics);
   try{
     setProg('decode',0,'Decoding audio…');
-    const buf=await decodeFile(S.file);
+    let buf;
+    try{buf=await decodeFile(S.file)}
+    catch{throw Error('This browser could not decode the file. Export its audio as WAV, MP3 or M4A and choose that file.')}
     if(buf.duration<6)throw Error('Choose at least six seconds of audio');
     if(buf.duration>900)throw new Error('That file is over 15 minutes. Please use a single song.');
     const mono=await resample(buf,E.SR);
