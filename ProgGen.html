@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ProgGen · Atomic Forge</title>
+<style>
+:root{color-scheme:dark;--bg:#100d0b;--panel:#211913;--line:#49372a;--ink:#f3e9de;--muted:#baa99a;--accent:#ff913e}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top right,#392012,transparent 55%),var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,sans-serif;min-height:100vh}
+main{max-width:1120px;margin:auto;padding:22px 18px 60px}a{color:#ffb573}.top,.toolbar,.heading{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.top,.heading{justify-content:space-between}.brand{display:flex;align-items:center;gap:9px;text-decoration:none;color:var(--ink);font-weight:750}.brand img{border-radius:22%}.back{font-size:14px;text-decoration:none}
+.fm-wave{position:relative;height:44px;overflow:hidden;border:1px solid var(--line);border-radius:10px;background:#101523;margin-top:14px}.fm-wave canvas{display:block;width:100%;height:100%}input.wave-swatch{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:28px;height:21px;padding:1px;border:1px solid #ffffff66;border-radius:5px;background:#181822;cursor:pointer}
+h1{font-size:clamp(38px,7vw,65px);line-height:1;margin:22px 0 8px;letter-spacing:-.04em}h1 span{color:var(--accent)}p{margin:6px 0 16px}.muted{color:var(--muted)}.panel,.chord{background:linear-gradient(160deg,#2b2119,var(--panel));border:1px solid var(--line);border-radius:16px;padding:18px}
+.controls{display:flex;align-items:end;gap:14px;flex-wrap:wrap}label{display:grid;gap:5px;font-size:13px;color:var(--muted)}select,button,input{font:inherit}select,button{border:1px solid var(--line);border-radius:10px;background:#302219;color:var(--ink);padding:9px 13px}button{cursor:pointer}button:hover,select:focus{border-color:var(--accent)}button.primary{background:#a34713;border-color:#ec7930;font-weight:700}button:disabled{opacity:.45;cursor:default}button:focus-visible,a:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.toolbar{margin:14px 0}.heading{margin-top:25px}.heading h2{margin:0}.sequence{font-size:clamp(20px,4vw,30px);font-weight:700;color:#ffb573;overflow-wrap:anywhere;margin:12px 0 18px}
+.chords{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:14px}.chord{text-align:center;padding:14px}.chord h3{font-size:24px;margin:0}.chord svg{width:100%;max-width:255px;display:block;margin:6px auto}.chord .actions{display:flex;gap:7px;justify-content:center;flex-wrap:wrap}.chord button{font-size:13px;padding:7px 10px}.shape-label{font-size:12px;color:var(--muted)}.status{min-height:1.4em;color:var(--muted);font-size:14px}
+@media print{body{background:white;color:black}main{padding:0}.top,.fm-wave,.panel,.toolbar,.actions,.status,.intro{display:none!important}.chords{grid-template-columns:repeat(3,1fr)}.chord{background:white;border:1px solid #aaa;break-inside:avoid}.sequence,.shape-label{color:black}.chord svg text{fill:black}h1{font-size:30px}}
+</style>
+<script defer src="practice/wave-position.js"></script>
+</head>
+<body>
+<main>
+<div class="top"><a class="brand" href="./"><img src="atomic-forge-logo.png" width="32" height="32" alt="">Atomic Forge</a><a class="back" href="./">← Back to the Forge</a></div>
+<div class="fm-wave"><canvas id="progWave" aria-hidden="true"></canvas><input class="wave-swatch" id="waveColour" type="color" value="#38bdf8" title="Change wave colour" aria-label="Wave colour"></div>
+<h1><span>Prog</span>Gen</h1>
+<p class="muted intro">Generate a guitar chord progression in your chosen key. Explore different fingerings for each chord.</p>
+<section class="panel" aria-label="Progression settings">
+<div class="controls">
+<label>Key<select id="root"></select></label>
+<label>Scale<select id="mode"><option value="minor" selected>Natural minor</option><option value="major">Major</option><option value="dorian">Dorian</option><option value="mixolydian">Mixolydian</option></select></label>
+<label>Number of chords<select id="count"></select></label>
+<button class="primary" id="generate">Regenerate</button>
+</div>
+</section>
+<div class="heading"><h2>Chord progression</h2></div>
+<div id="sequence" class="sequence"></div>
+<div id="chords" class="chords"></div>
+<div class="toolbar">
+<button id="save">Save progression &amp; images</button>
+<button id="print">Print / Save as PDF</button>
+<button id="load">Open saved progression</button>
+<input id="file" type="file" accept=".json,application/json" hidden>
+</div>
+<div id="status" class="status" role="status" aria-live="polite"></div>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const roots=['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'];
+const scales={minor:[0,2,3,5,7,8,10],major:[0,2,4,5,7,9,11],dorian:[0,2,3,5,7,9,10],mixolydian:[0,2,4,5,7,9,10]};
+const qualities={'':[0,4,7],m:[0,3,7],dim:[0,3,6],'7':[0,4,7,10],m7:[0,3,7,10],maj7:[0,4,7,11]};
+const tuning=[4,9,2,7,11,4]; // E A D G B E, from low to high
+const cache=new Map();
+let progression=[];
+roots.forEach((n,i)=>$('root').add(new Option(n,i)));
+$('root').value='7';
+for(let n=2;n<=16;n++)$('count').add(new Option(n,n));
+$('count').value='4';
+function nameOf(root,quality){return roots[root]+quality}
+function shapes(root,quality){
+ const key=root+':'+quality;
+ if(cache.has(key))return cache.get(key);
+ const tones=qualities[quality],pcs=tones.map(n=>(n+root)%12),found=[];
+ // Search in overlapping four fret positions, including open strings.
+ const seen=new Set();
+ for(let position=0;position<=12;position++){
+  const choices=tuning.map(t=>{
+   const a=[-1];for(let f=0;f<=15;f++)if((f===0||f>=position&&f<=position+3)&&pcs.includes((t+f)%12))a.push(f);
+   return a;
+  });
+  function visit(string,frets,notes,used,min,max){
+   if(string===6){
+    if(used<4||max-min>3||!pcs.every(n=>notes.includes(n)))return;
+    const positive=[...new Set(frets.filter(f=>f>0))];
+    if(positive.length>4)return;
+    const id=frets.join(',');if(seen.has(id))return;seen.add(id);
+    const bass=notes[0],muted=6-used;
+    const score=(bass===root?0:4)+muted*1.4+Math.max(0,max-min)*1.2+max*.42+positive.length*.5;
+    found.push({frets:[...frets],score});return;
+   }
+   for(const f of choices[string]){
+    const lo=f>0?Math.min(min,f):min,hi=f>0?Math.max(max,f):max;
+    if(hi-lo>3&&lo<Infinity)continue;
+    visit(string+1,[...frets,f],f<0?notes:[...notes,(tuning[string]+f)%12],used+(f>=0?1:0),lo,hi);
+   }
+  }
+  visit(0,[],[],0,Infinity,0);
+ }
+ found.sort((a,b)=>a.score-b.score);
+ const result=found.slice(0,32).map(x=>x.frets);
+ cache.set(key,result);return result;
+}
+function pickChord(degree,root,mode){
+ const scale=scales[mode],r=(root+scale[degree])%12;
+ const intervals=[0,2,4,6].map(d=>(scale[(degree+d)%7]-scale[degree]+12)%12);
+ let q=intervals[1]===3?(intervals[2]===6?'dim':'m'):'';
+ if(q===''&&intervals[2]===6)q='dim';
+ if(q!=='dim'&&Math.random()<.26)q=q==='m'?'m7':intervals[3]===10?'7':'maj7';
+ return {root:r,quality:q,degree,index:0};
+}
+const degrees=['I','II','III','IV','V','VI','VII'];
+function roman(c){
+ let r=degrees[c.degree];
+ if(c.quality.startsWith('m')||c.quality==='dim')if(!c.quality.startsWith('maj'))r=r.toLowerCase();
+ return r+(c.quality==='dim'?'°':c.quality.includes('7')?'7':'');
+}
+function diagram(c,print=false){
+ const all=shapes(c.root,c.quality),f=all[c.index]||all[0];
+ if(!f)return '';
+ const positive=f.filter(n=>n>0),min=Math.min(...positive),max=Math.max(...positive);
+ const base=max<=4?1:min;
+ const ink=print?'#222':'#e9d7c1',line=print?'#666':'#987b62',dot=print?'#333':'#f59a49';
+ const fingerFrets=[...new Set(positive)].sort((a,b)=>a-b);
+ let s='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 260" role="img" aria-label="'+nameOf(c.root,c.quality)+' guitar fingering">';
+ const text=(x,y,v,size=13,color=ink)=>'<text x="'+x+'" y="'+y+'" text-anchor="middle" font-family="system-ui,sans-serif" font-size="'+size+'" fill="'+color+'">'+v+'</text>';
+ for(let j=0;j<6;j++)s+='<path d="M '+(35+j*34)+' 40 V 220" stroke="'+line+'" stroke-width="1.8"/>';
+ for(let k=0;k<=5;k++)s+='<path d="M 35 '+(40+k*36)+' H 205" stroke="'+line+'" stroke-width="'+(k===0&&base===1?5:1.8)+'"/>';
+ if(base>1)s+=text(15,63,base,14);
+ f.forEach((v,j)=>{
+  const x=35+j*34;
+  s+=text(x,25,v<0?'×':v===0?'○':'',18);
+  if(v>0){
+   const y=40+(v-base+.5)*36, finger=fingerFrets.indexOf(v)+1;
+   s+='<circle cx="'+x+'" cy="'+y+'" r="12" fill="'+dot+'"/>'+text(x,y+5,finger,13,print?'white':'#221409');
+  }
+  s+=text(x,240,['E','A','D','G','B','E'][j],12);
+ });
+ return s+'</svg>';
+}
+function render(){
+ $('sequence').textContent=progression.map(c=>nameOf(c.root,c.quality)).join('  →  ');
+ $('chords').replaceChildren();
+ progression.forEach((c,i)=>{
+  const card=document.createElement('article');card.className='chord';
+  const title=document.createElement('h3');title.textContent=(i+1)+'. '+nameOf(c.root,c.quality);
+  const label=document.createElement('div');label.className='shape-label';
+  const options=shapes(c.root,c.quality);label.textContent=roman(c)+' · Fingering '+(c.index+1)+' of '+options.length;
+  card.append(title,label);
+  const image=document.createElement('div');image.innerHTML=diagram(c);card.append(image);
+  const actions=document.createElement('div');actions.className='actions';
+  const back=document.createElement('button');back.textContent='← Back';back.disabled=c.index===0;
+  back.onclick=()=>{c.index--;render()};
+  const next=document.createElement('button');next.textContent='Next shape →';next.disabled=options.length<2;
+  next.onclick=()=>{c.index=(c.index+1)%options.length;render()};
+  actions.append(back,next);card.append(actions);$('chords').append(card);
+ });
+}
+function generate(){
+ const root=Number($('root').value),mode=$('mode').value,n=Number($('count').value);
+ let previous=-1;
+ progression=Array.from({length:n},(_,i)=>{
+  let degree=i===0?0:Math.floor(Math.random()*7);
+  if(degree===previous)degree=(degree+1+Math.floor(Math.random()*6))%7;
+  if(i===n-1&&Math.random()<.45&&previous!==0)degree=0;
+  previous=degree;
+  return pickChord(degree,root,mode);
+ });
+ render();$('status').textContent='';
+}
+function download(name,body,type){
+ const url=URL.createObjectURL(new Blob([body],{type}));
+ const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);
+ a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+function sheet(){
+ const cols=4,w=1000,h=100+Math.ceil(progression.length/cols)*320;
+ let s='<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'"><rect width="100%" height="100%" fill="white"/><text x="24" y="34" font-family="sans-serif" font-size="25">ProgGen · '+roots[Number($('root').value)]+' '+$('mode').selectedOptions[0].textContent+'</text><text x="24" y="65" font-family="sans-serif" font-size="16">'+progression.map(c=>nameOf(c.root,c.quality)).join(' · ')+'</text>';
+ progression.forEach((c,i)=>{
+  const x=20+i%cols*245,y=90+Math.floor(i/cols)*320;
+  s+='<text x="'+(x+10)+'" y="'+(y+20)+'" font-family="sans-serif" font-size="20">'+(i+1)+'. '+nameOf(c.root,c.quality)+'</text>';
+  s+=diagram(c,true).replace('<svg ','<svg x="'+x+'" y="'+(y+30)+'" width="235" height="255" ');
+ });
+ return s+'</svg>';
+}
+$('save').onclick=()=>{
+ const data={version:1,root:Number($('root').value),mode:$('mode').value,progression};
+ download('ProgGen.json',JSON.stringify(data,null,2),'application/json');
+ download('ProgGen-chords.svg',sheet(),'image/svg+xml');
+ $('status').textContent='Saved the progression and a diagram sheet. Your browser may ask to allow multiple downloads.';
+};
+$('print').onclick=()=>window.print();
+$('load').onclick=()=>$('file').click();
+$('file').onchange=async()=>{
+ try{
+  const data=JSON.parse(await $('file').files[0].text());
+  if(data.version!==1||!Number.isInteger(data.root)||data.root<0||data.root>11||!Object.hasOwn(scales,data.mode)||!Array.isArray(data.progression)||data.progression.length<2||data.progression.length>16)throw Error();
+  for(const c of data.progression)if(!Number.isInteger(c.root)||c.root<0||c.root>11||!Object.hasOwn(qualities,c.quality)||!Number.isInteger(c.degree)||c.degree<0||c.degree>6||!Number.isInteger(c.index)||c.index<0||c.index>=shapes(c.root,c.quality).length)throw Error();
+  $('root').value=data.root;$('mode').value=data.mode;$('count').value=data.progression.length;
+  progression=data.progression;render();$('status').textContent='Progression loaded.';
+ }catch{$('status').textContent='Could not open that ProgGen file.'}
+ $('file').value='';
+};
+$('generate').onclick=generate;
+const canvas=$('progWave'),ctx=canvas.getContext('2d'),picker=$('waveColour');
+let frame=0;
+function wave(){
+ const d=window.devicePixelRatio||1,w=canvas.clientWidth,h=canvas.clientHeight;
+ if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}
+ ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,h);
+ const t=frame++*.025;ctx.strokeStyle=picker.value;ctx.lineWidth=1.5;
+ for(let layer=0;layer<3;layer++){
+  ctx.globalAlpha=.85-layer*.22;ctx.beginPath();
+  for(let x=0;x<=w;x+=2){
+   const y=h/2+(Math.sin(x*.022+t+layer)*.65+Math.sin(x*.041-t*.7+layer)*.35)*h*(.31-layer*.045);
+   if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+  }ctx.stroke();
+ }ctx.globalAlpha=1;requestAnimationFrame(wave);
+}
+generate();requestAnimationFrame(wave);
+})();
+</script>
+</body>
+</html>
